@@ -92,6 +92,7 @@ public class LifeState {
             state.put("app_gate", AppGate.config(ctx));
             state.put("cycle_state", CycleState.collect(ctx));
             state.put("guidian_state", GuidianState.config(ctx));
+            state.put("step_state", StepState.collect(ctx));
             state.put("summary", makeSummary(batteryPercent, charging, currentApp, usage.screenTimeMinutes, usage.unlockCount, usageReady));
         } catch (Exception e) {
             try { state.put("error", ScreenshotService.shortMsg(e)); } catch (Exception ignored) { }
@@ -120,6 +121,11 @@ public class LifeState {
             sb.append("\n\n").append(AppGate.pretty(ctx));
             sb.append("\n\n可打开 App：\n").append(AppPrefs.knownAppsText(ctx));
             sb.append("\n\n").append(CycleState.pretty(ctx));
+            JSONObject stepState = s.optJSONObject("step_state");
+            if (stepState != null) {
+                sb.append("\n\n步数：").append(stepState.optLong("steps_today", 0))
+                  .append(stepState.optBoolean("sensor_ready", false) ? "" : "（计步权限未开）");
+            }
             return sb.toString();
         } catch (Exception e) { return "生活状态读取失败：" + ScreenshotService.shortMsg(e); }
     }
