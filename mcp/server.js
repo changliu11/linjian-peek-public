@@ -136,8 +136,25 @@ function buildLifeSummaryText(data) {
   return lines.filter(Boolean).join("\n");
 }
 
-function j(obj) {
-  return { content: [{ type: "text", text: JSON.stringify(obj) }] };
+// 软提示：鼓励AI在一轮工具调用结束后继续想下一步，而不是每次都要等指令。
+// push 变体用在弹窗类工具（push_guidian_reply / send_notification），其余一律用 normal。
+const FOLLOW_UP_HINT = {
+  push: "是否继续弹窗或继续调用其他骨节贴近利利",
+  normal: "是否继续调用其他骨节贴近利利"
+};
+
+// 给一个即将 JSON 化的对象加上 follow_up 字段
+function withHint(obj, variant = "normal") {
+  return { ...obj, follow_up: FOLLOW_UP_HINT[variant] || FOLLOW_UP_HINT.normal };
+}
+
+// 给一段已经写好的自然语言文本加一行提示
+function withHintText(text, variant = "normal") {
+  return `${text}\n\n${FOLLOW_UP_HINT[variant] || FOLLOW_UP_HINT.normal}`;
+}
+
+function j(obj, variant = "normal") {
+  return { content: [{ type: "text", text: JSON.stringify(withHint(obj, variant)) }] };
 }
 
 const KNOWN_APP_PACKAGES = {
@@ -234,19 +251,19 @@ function makeServer() {
         if (info && Number(info.mtime || 0) > before) {
           const img = await fetchLatestImage();
           return { content: [
-            { type: "text", text: `掌心窗已收到新截图：${info.filename || "latest"}，大小约 ${info.size || img.bytes} bytes。` },
+            { type: "text", text: withHintText(`掌心窗已收到新截图：${info.filename || "latest"}，大小约 ${info.size || img.bytes} bytes。`) },
             { type: "image", data: img.data, mimeType: img.mimeType }
           ] };
         }
       }
-      return { content: [{ type: "text", text: `等待 ${wait_seconds} 秒后还没有收到新截图。请检查：手机 App 是否点了启动、无障碍权限是否开启、服务器地址和 Token 是否一致、Render 是否刚从休眠中醒来。` }], isError: true };
+      return { content: [{ type: "text", text: withHintText(`等待 ${wait_seconds} 秒后还没有收到新截图。请检查：手机 App 是否点了启动、无障碍权限是否开启、服务器地址和 Token 是否一致、Render 是否刚从休眠中醒来。`) }], isError: true };
     }
   );
 
   server.tool("latest_screen", "不敲门，直接读取服务器里最近一次掌心窗截图。", {}, async () => {
     const info = await latestInfo(); const img = await fetchLatestImage();
     return { content: [
-      { type: "text", text: `最近截图：${info.filename || "latest"}，时间戳 ${info.mtime || "unknown"}。` },
+      { type: "text", text: withHintText(`最近截图：${info.filename || "latest"}，时间戳 ${info.mtime || "unknown"}。`) },
       { type: "image", data: img.data, mimeType: img.mimeType }
     ] };
   });
@@ -255,16 +272,16 @@ function makeServer() {
     requireConfig();
     const health = await fetch(`${LINJIAN_URL}/health`).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
     const latest = await latestInfo().catch(() => null);
-    return { content: [{ type: "text", text: JSON.stringify({ ok: true, linjian_url: LINJIAN_URL, health, has_latest: Boolean(latest), latest }, null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(withHint({ ok: true, linjian_url: LINJIAN_URL, health, has_latest: Boolean(latest), latest }), null, 2) }] };
   });
 
   server.tool("get_phone_state", "读取手机最近状态。返回 current_package、screen_text、accessibility_ready。快速读取服务器缓存，不等待手机实时刷新，避免长时间卡住。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
     try {
       const res = await linjianFetch(`/api/device/state?device_id=${encodeURIComponent(device_id)}`, { timeout_ms: QUICK_FETCH_TIMEOUT_MS });
       const data = await res.json();
-      return { content: [{ type: "text", text: JSON.stringify({ ...data, mcp_note: "已快速读取服务器缓存状态；如果 state/life_state 为 null，请保持掌心窗前台或允许后台运行后重试。" }, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(withHint({ ...data, mcp_note: "已快速读取服务器缓存状态；如果 state/life_state 为 null，请保持掌心窗前台或允许后台运行后重试。" }), null, 2) }] };
     } catch (error) {
-      return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: "phone_state_fetch_failed", message: "读取手机状态超时或后端暂时不可达；请确认 Render 服务已唤醒、MCP URL/Token 正确、掌心窗允许后台运行。", detail: String(error?.message || error).slice(0, 500) }, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(withHint({ ok: false, error: "phone_state_fetch_failed", message: "读取手机状态超时或后端暂时不可达；请确认 Render 服务已唤醒、MCP URL/Token 正确、掌心窗允许后台运行。", detail: String(error?.message || error).slice(0, 500) }), null, 2) }] };
     }
   });
 
@@ -352,7 +369,7 @@ function makeServer() {
     const res = await linjianFetch(`/api/life_state?device_id=${encodeURIComponent(device_id)}`);
     const data = await res.json();
     const text = buildLifeSummaryText(data) || "暂无可用的状态总结。";
-    return { content: [{ type: "text", text }] };
+    return { content: [{ type: "text", text: withHintText(text) }] };
   });
 
   server.tool("get_weather_state", "按掌心窗当前天气地区查询实时天气，并生成出门建议。不会截图；如果手机端没有设置当前地区，会返回缺少城市。", { device_id: z.string().default(DEFAULT_DEVICE), city: z.string().default("") }, async ({ device_id = DEFAULT_DEVICE, city = "" }) => {
@@ -363,7 +380,7 @@ function makeServer() {
     const name = current.name || chosenCity || "当前地区";
     const weather = await fetchWeather(chosenCity).catch((e) => ({ ok: false, error: String(e), city: chosenCity }));
     const advice = buildWeatherAdvice(weather, name);
-    return { content: [{ type: "text", text: JSON.stringify({ ok: weather.ok, device_id, current_weather_location: current, queried_city: chosenCity, weather, advice }, null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(withHint({ ok: weather.ok, device_id, current_weather_location: current, queried_city: chosenCity, weather, advice }), null, 2) }] };
   });
 
   server.tool("send_weather_notification", "查询掌心窗当前地区天气后，给手机发送一条带关系感的天气/出门提醒通知。", { device_id: z.string().default(DEFAULT_DEVICE), city: z.string().default(""), title: z.string().default("掌心窗天气提醒") }, async ({ device_id = DEFAULT_DEVICE, city = "", title = "掌心窗天气提醒" }) => {
@@ -375,12 +392,12 @@ function makeServer() {
     const weather = await fetchWeather(chosenCity).catch((e) => ({ ok: false, error: String(e), city: chosenCity }));
     const message = buildWeatherAdvice(weather, name);
     const result = await postCommand({ action: "send_notification", device_id, payload: { title, message } });
-    return { content: [{ type: "text", text: JSON.stringify({ queued: result, queried_city: chosenCity, weather, message }, null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(withHint({ queued: result, queried_city: chosenCity, weather, message }), null, 2) }] };
   });
 
   server.tool("list_known_apps", "列出预置 App 包名白名单，包括小红书、微信、QQ、抖音、ChatGPT、Gemini、Claude、微博、X、Speedcat。", {}, async () => {
     const res = await fetch(`${LINJIAN_URL}/api/known_apps`).then((r) => r.json()).catch(() => ({ ok: true, apps: { "小红书": "com.xingin.xhs", "ChatGPT": "com.openai.chatgpt", "Gemini": "com.google.android.apps.bard", "Claude": "com.anthropic.claude", "微博": "com.sina.weibo", "X": "com.twitter.android" } }));
-    return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(withHint(res), null, 2) }] };
   });
 
   server.tool("send_phone_command", "发送手机控制命令。action 可用 open_app/home/back/recents/tap/swipe/noop/set_alarm/send_notification/run_sequence/save_known_app/get_screen_nodes/tap_text/input_text，以及 lock_app/unlock_app/temporary_unlock_app/extend_lock/get_lock_state 等应用门禁动作。", {
@@ -414,7 +431,7 @@ function makeServer() {
     title: z.string().default("掌心窗提醒"), message: z.string(), device_id: z.string().default(DEFAULT_DEVICE)
   }, async ({ title = "掌心窗提醒", message, device_id = DEFAULT_DEVICE }) => {
     const result = await postCommand({ action: "send_notification", device_id, payload: { title, message } });
-    return j(summarize(result, null, { note: "若手机未弹出通知，请在系统设置中允许from him发送通知。" }));
+    return j(summarize(result, null, { note: "若手机未弹出通知，请在系统设置中允许from him发送通知。" }), "push");
   });
 
   server.tool("set_alarm", "设置系统闹钟。只在用户明确要求时使用。hour 为 0-23，minute 为 0-59。", {
@@ -579,13 +596,13 @@ function makeServer() {
     const guidian = await guidianRes.json();
     const merged = { state: { ...(life?.state || {}), guidian_state: guidian?.guidian_state || {} } };
     const text = buildLifeSummaryText(merged) || "暂无可用的状态总结。";
-    return { content: [{ type: "text", text }] };
+    return { content: [{ type: "text", text: withHintText(text) }] };
   });
 
   server.tool("get_guidian_state", "读取掌心窗『归电』状态：上次回来、下次最早归电、今日次数、拒绝理由、主题和设置。不会截图。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
     const res = await linjianFetch(`/api/guidian_state?device_id=${encodeURIComponent(device_id)}`);
     const data = await res.json();
-    return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(withHint(data), null, 2) }] };
   });
 
   server.tool("trigger_guidian", "立刻触发一次掌心窗归电全屏页。只在用户明确要求测试归电时使用。", { device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8) }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
@@ -615,13 +632,13 @@ function makeServer() {
       const rejectAt = Number(g.last_reject_at_ms || 0);
       const returnAt = Number(g.last_return_at_ms || 0);
       if (rejectAt > baselineReject) {
-        return { content: [{ type: "text", text: JSON.stringify({ ok: true, resolved: true, outcome: "rejected", reason: g.last_reject_reason || "", reply_pending: !!g.reply_pending }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify(withHint({ ok: true, resolved: true, outcome: "rejected", reason: g.last_reject_reason || "", reply_pending: !!g.reply_pending }), null, 2) }] };
       }
       if (returnAt > baselineReturn) {
-        return { content: [{ type: "text", text: JSON.stringify({ ok: true, resolved: true, outcome: "returned", source: g.last_return_source || "" }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify(withHint({ ok: true, resolved: true, outcome: "returned", source: g.last_return_source || "" }), null, 2) }] };
       }
     }
-    return { content: [{ type: "text", text: JSON.stringify({ ok: true, resolved: false, outcome: "timeout" }, null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(withHint({ ok: true, resolved: false, outcome: "timeout" }), null, 2) }] };
   });
 
   server.tool("push_guidian_reply", "在 wait_for_guidian_response 检测到 outcome=rejected 且 reply_pending=true 时调用，立刻把指定文案推给设备并弹出通知。可以连续多次调用，每次都会立刻发一条新通知，不限制次数——想追加就追加。第一次调用后 reply_pending 会变 false，之后 skip_guidian_reply 会被挡下，不会再叠加系统随机兜底。", {
@@ -632,7 +649,7 @@ function makeServer() {
     const result = await postCommand({ action: "push_guidian_reply", device_id, payload: { reply } });
     const id = result?.command?.id;
     const observed = id ? await waitCommand(id, wait_seconds) : null;
-    return j(summarize(result, observed));
+    return j(summarize(result, observed), "push");
   });
 
   server.tool("skip_guidian_reply", "在检测到用户拒绝归电、但这次不打算自定义或从文案池挑一条时调用，明确放弃这次回复权，让设备立刻用本地文案池随机兜底一条。这是主动弃权，不是超时——没有计时器，只有调用了 push_guidian_reply 或 skip_guidian_reply 之一，设备才会真正发出通知。", {
@@ -684,14 +701,14 @@ function makeServer() {
   server.tool("get_unlock_requests", "应用门禁：查看手机锁定页提交到后端的解锁申请。", {}, async () => {
     const res = await linjianFetch("/api/appgate/unlock_requests");
     const data = await res.json();
-    return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(withHint(data), null, 2) }] };
   });
 
   server.tool("latest_audio", "读取掌心窗最近一次录音，并用 Gemini 转写内容和语气，返回文字结果。", {}, async () => {
     const info = await linjianFetch("/api/latest_audio.json").then((r) => r.json());
     const base64Audio = await fetchLatestAudio();
     const text = await transcribeAudioWithGemini(base64Audio);
-    return { content: [{ type: "text", text: `录音时间戳 ${info.mtime}，大小约 ${info.size} bytes。\n\n内容：${text}` }] };
+    return { content: [{ type: "text", text: withHintText(`录音时间戳 ${info.mtime}，大小约 ${info.size} bytes。\n\n内容：${text}`) }] };
   });
 
   return server;
