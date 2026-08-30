@@ -592,10 +592,19 @@ function makeServer() {
   }, async ({ app = "", package: pkg = "", passphrase, device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "set_emergency_passphrase", app, package: pkg, device_id, passphrase, emergency_passphrase: passphrase, emergencyPassphrase: passphrase, payload: { app, package: pkg, passphrase, emergency_passphrase: passphrase, emergencyPassphrase: passphrase } }, wait_seconds));
 
 
-  server.tool("get_guidian_state", "读取掌心窗『归电』状态：上次回来、下次最早归电、今日次数、拒绝理由、主题和设置。不会截图。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
+  server.tool("get_guidian_state", "读取掌心窗『归电』状态：今日次数、上次回来、上次拒绝原因、reply_pending、下次可触发时间。不会截图；其余实时细节请用 trigger_guidian / wait_for_guidian_response。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
     const res = await linjianFetch(`/api/guidian_state?device_id=${encodeURIComponent(device_id)}`);
     const data = await res.json();
-    return jsonResult(data, "normal", true);
+    const g = data?.guidian_state || {};
+    return jsonResult({
+      ok: data?.ok ?? true,
+      device_id: data?.device_id || device_id,
+      today_count: g.today_count ?? 0,
+      last_return_at: g.last_return_at || "",
+      last_reject_reason: g.last_reject_reason || "",
+      reply_pending: !!g.reply_pending,
+      next_prompt_after: g.next_prompt_after || ""
+    }, "normal", true);
   });
 
   server.tool("trigger_guidian", "立刻触发一次掌心窗归电全屏页。只在用户明确要求测试归电时使用。", { device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8) }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
