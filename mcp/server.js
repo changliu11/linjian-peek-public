@@ -288,11 +288,12 @@ function makeServer() {
     return jsonResult({ ok: true, linjian_url: LINJIAN_URL, health, has_latest: Boolean(latest), latest }, "normal", true);
   });
 
-  server.tool("get_phone_state", "读取手机最近状态。返回 current_package、screen_text、accessibility_ready。快速读取服务器缓存，不等待手机实时刷新，避免长时间卡住。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
+  server.tool("get_phone_state", "读取手机最近状态。只返回今日各App使用时长（top_apps_today）和当前屏幕文字（screen_text）。快速读取服务器缓存，不等待手机实时刷新，避免长时间卡住。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
     try {
       const res = await linjianFetch(`/api/device/state?device_id=${encodeURIComponent(device_id)}`, { timeout_ms: QUICK_FETCH_TIMEOUT_MS });
       const data = await res.json();
-      return jsonResult({ ...data, mcp_note: "已快速读取服务器缓存状态；如果 state/life_state 为 null，请保持掌心窗前台或允许后台运行后重试。" }, "normal", true);
+      const state = data?.state || {};
+      return jsonResult({ ok: data?.ok ?? true, device_id: data?.device_id || device_id, top_apps_today: state.top_apps_today || [], screen_text: state.screen_text || "" }, "normal", true);
     } catch (error) {
       return jsonResult({ ok: false, error: "phone_state_fetch_failed", message: "读取手机状态超时或后端暂时不可达；请确认 Render 服务已唤醒、MCP URL/Token 正确、掌心窗允许后台运行。", detail: String(error?.message || error).slice(0, 500) }, "normal", true);
     }
@@ -383,17 +384,6 @@ function makeServer() {
     const data = await res.json();
     const text = buildLifeSummaryText(data) || "暂无可用的状态总结。";
     return textResult(text);
-  });
-
-  server.tool("get_weather_state", "按掌心窗当前天气地区查询实时天气，并生成出门建议。不会截图；如果手机端没有设置当前地区，会返回缺少城市。", { device_id: z.string().default(DEFAULT_DEVICE), city: z.string().default("") }, async ({ device_id = DEFAULT_DEVICE, city = "" }) => {
-    const res = await linjianFetch(`/api/life_state?device_id=${encodeURIComponent(device_id)}`);
-    const data = await res.json();
-    const current = data?.state?.current_weather_location || data?.life_state?.current_weather_location || {};
-    const chosenCity = city || current.city || data?.state?.city || "";
-    const name = current.name || chosenCity || "当前地区";
-    const weather = await fetchWeather(chosenCity).catch((e) => ({ ok: false, error: String(e), city: chosenCity }));
-    const advice = buildWeatherAdvice(weather, name);
-    return jsonResult({ ok: weather.ok, device_id, current_weather_location: current, queried_city: chosenCity, weather, advice }, "normal", true);
   });
 
   server.tool("send_weather_notification", "查询掌心窗当前地区天气后，给手机发送一条带关系感的天气/出门提醒通知。", { device_id: z.string().default(DEFAULT_DEVICE), city: z.string().default(""), title: z.string().default("掌心窗天气提醒") }, async ({ device_id = DEFAULT_DEVICE, city = "", title = "掌心窗天气提醒" }) => {
@@ -601,16 +591,6 @@ function makeServer() {
     app: z.string().default(""), package: z.string().default(""), passphrase: z.string(), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ app = "", package: pkg = "", passphrase, device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "set_emergency_passphrase", app, package: pkg, device_id, passphrase, emergency_passphrase: passphrase, emergencyPassphrase: passphrase, payload: { app, package: pkg, passphrase, emergency_passphrase: passphrase, emergencyPassphrase: passphrase } }, wait_seconds));
 
-
-  server.tool("get_senses_state", "读取掌心窗『感官』聚合状态，以自然语言总结返回：轻量查岗、天气出门建议、归电状态。不截图，不包含私用聆音/鲸鸣/声息，也不含原始 JSON 字段名。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
-    const lifeRes = await linjianFetch(`/api/life_state?device_id=${encodeURIComponent(device_id)}`);
-    const life = await lifeRes.json();
-    const guidianRes = await linjianFetch(`/api/guidian_state?device_id=${encodeURIComponent(device_id)}`);
-    const guidian = await guidianRes.json();
-    const merged = { state: { ...(life?.state || {}), guidian_state: guidian?.guidian_state || {} } };
-    const text = buildLifeSummaryText(merged) || "暂无可用的状态总结。";
-    return textResult(text);
-  });
 
   server.tool("get_guidian_state", "读取掌心窗『归电』状态：上次回来、下次最早归电、今日次数、拒绝理由、主题和设置。不会截图。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
     const res = await linjianFetch(`/api/guidian_state?device_id=${encodeURIComponent(device_id)}`);
