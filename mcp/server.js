@@ -128,6 +128,11 @@ function buildLifeSummaryText(data) {
     if (g.in_quiet_time) parts.push("当前在安静时段");
     lines.push(parts.join("，") + "。");
   }
+  const step = state.step_state;
+  if (step) {
+    if (step.sensor_ready) lines.push(`今天走了 ${step.steps_today ?? 0} 步。`);
+    else lines.push("计步权限还没开，看不到今天走了多少步。");
+  }
   return lines.filter(Boolean).join("\n");
 }
 
