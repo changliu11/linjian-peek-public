@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
         DebugState.append(this, "from him v0.3.5.0-public 归电感官版已打开");
         if (clearedLegacyServer) DebugState.append(this, "已保留服务器地址。v0.3.5.0 不再按域名名称拦截 Render 地址。");
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 13);
+        if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, 14);
         serviceRunning = CompanionService.isRunning();
         updateUI();
 
