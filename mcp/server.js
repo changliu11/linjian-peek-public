@@ -247,7 +247,7 @@ function makeServer() {
 
   server.tool(
     "peek_screen",
-    "向掌心窗手机端请求一张新截图，并等待手机上传后把图片返回。手机端必须已启动、无障碍截图权限已开启。",
+    "peek_screen：向掌心窗手机端请求一张新截图，并等待手机上传后把图片返回。手机端必须已启动、无障碍截图权限已开启。",
     { wait_seconds: z.number().int().min(3).max(60).default(25).describe("等待手机上传新截图的秒数，默认 25。Render 免费实例刚醒时可以调大。") },
     async ({ wait_seconds = 25 }) => {
       const before = await latestMtime();
@@ -272,7 +272,7 @@ function makeServer() {
     }
   );
 
-  server.tool("latest_screen", "不敲门，直接读取服务器里最近一次掌心窗截图。", {}, async () => {
+  server.tool("latest_screen", "latest_screen：不敲门，直接读取服务器里最近一次掌心窗截图。", {}, async () => {
     const info = await latestInfo(); const img = await fetchLatestImage();
     return { content: [
       { type: "text", text: `最近截图：${info.filename || "latest"}，时间戳 ${info.mtime || "unknown"}。` },
@@ -281,14 +281,14 @@ function makeServer() {
     ] };
   });
 
-  server.tool("linjian_status", "检查掌心窗后端是否在线，以及 MCP 是否配置了 LINJIAN_URL 和 LINJIAN_TOKEN。", {}, async () => {
+  server.tool("linjian_status", "linjian_status：检查掌心窗后端是否在线，以及 MCP 是否配置了 LINJIAN_URL 和 LINJIAN_TOKEN。", {}, async () => {
     requireConfig();
     const health = await fetch(`${LINJIAN_URL}/health`).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
     const latest = await latestInfo().catch(() => null);
     return jsonResult({ ok: true, linjian_url: LINJIAN_URL, health, has_latest: Boolean(latest), latest }, "normal", true);
   });
 
-  server.tool("get_phone_state", "读取手机最近状态。只返回今日各App使用时长（top_apps_today）和当前屏幕文字（screen_text）。快速读取服务器缓存，不等待手机实时刷新，避免长时间卡住。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
+  server.tool("get_phone_state", "get_phone_state：读取手机最近状态。只返回今日各App使用时长（top_apps_today）和当前屏幕文字（screen_text）。快速读取服务器缓存，不等待手机实时刷新，避免长时间卡住。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
     try {
       const res = await linjianFetch(`/api/device/state?device_id=${encodeURIComponent(device_id)}`, { timeout_ms: QUICK_FETCH_TIMEOUT_MS });
       const data = await res.json();
@@ -301,7 +301,7 @@ function makeServer() {
 
 
 
-  server.tool("get_screen_nodes", "读取当前屏幕无障碍节点：文字、控件类型、可点击状态与 bounds/center 坐标，用于看标题后精准点击。", {
+  server.tool("get_screen_nodes", "get_screen_nodes：读取当前屏幕无障碍节点：文字、控件类型、可点击状态与 bounds/center 坐标，用于看标题后精准点击。", {
     device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
     const result = await postCommand({ action: "get_screen_nodes", device_id });
@@ -310,7 +310,7 @@ function makeServer() {
     return j(summarize(result, observed, { note: "result 是节点数组 JSON 字符串，包含 text/left/top/right/bottom/center_x/center_y/clickable。" }));
   });
 
-  server.tool("tap_text", "按当前屏幕文字精准点击。会寻找包含/完全匹配 target_text 的无障碍节点，优先点击可点击父节点，否则点击文字中心坐标。", {
+  server.tool("tap_text", "tap_text：按当前屏幕文字精准点击。会寻找包含/完全匹配 target_text 的无障碍节点，优先点击可点击父节点，否则点击文字中心坐标。", {
     target_text: z.string(), match: z.string().default("contains"), index: z.number().int().min(1).default(1), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ target_text, match = "contains", index = 1, device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
     const result = await postCommand({ action: "tap_text", device_id, target_text, match, index, payload: { target_text, match, index } });
@@ -319,7 +319,7 @@ function makeServer() {
     return j(summarize(result, observed));
   });
 
-  server.tool("input_text", "把文字输入到当前已聚焦或第一个可编辑输入框。适合评论草稿；不会自动点击发送。", {
+  server.tool("input_text", "input_text：把文字输入到当前已聚焦或第一个可编辑输入框。适合评论草稿；不会自动点击发送。", {
     text: z.string(), append: z.boolean().default(false), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ text, append = false, device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
     const result = await postCommand({ action: "input_text", device_id, text, append, payload: { text, append } });
@@ -328,7 +328,7 @@ function makeServer() {
     return j(summarize(result, observed, { note: "只输入草稿，不会发送。发送前需要用户明确确认。" }));
   });
 
-  server.tool("draft_xhs_comment", "在当前小红书帖子里尝试打开评论输入框并填入评论草稿，但不点击发送。需要用户明确确认后才能再点发送。", {
+  server.tool("draft_xhs_comment", "draft_xhs_comment：在当前小红书帖子里尝试打开评论输入框并填入评论草稿，但不点击发送。需要用户明确确认后才能再点发送。", {
     text: z.string(), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(5).max(30).default(18)
   }, async ({ text, device_id = DEFAULT_DEVICE, wait_seconds = 18 }) => {
     const steps = [
@@ -342,7 +342,7 @@ function makeServer() {
     return j(summarize(result, observed, { safety_note: "这是草稿模式，不会自动发送评论。" }));
   });
 
-  server.tool("xhs_comment", "小红书评论助手：mode=manual 时只写入草稿，交给用户手动点发送；mode=auto 时会在评论末尾注明 author_tag，然后自动点击发送。仅在用户已明确授权自动发送时使用 auto。", {
+  server.tool("xhs_comment", "xhs_comment：小红书评论助手：mode=manual 时只写入草稿，交给用户手动点发送；mode=auto 时会在评论末尾注明 author_tag，然后自动点击发送。仅在用户已明确授权自动发送时使用 auto。", {
     text: z.string().describe("要写入评论框的正文"),
     mode: z.string().default("manual").describe("manual=只写草稿不发送；auto=注明作者后自动点击发送"),
     author_tag: z.string().default("（对方发）").describe("自动发送时追加的署名/注明文本"),
@@ -370,7 +370,7 @@ function makeServer() {
     }));
   });
 
-  server.tool("send_visible_comment_after_confirmation", "在用户确认发送当前可见评论后点击“发送”。如果需要我直接发，优先使用 xhs_comment 的 auto 模式，并在评论里注明作者。", {
+  server.tool("send_visible_comment_after_confirmation", "send_visible_comment_after_confirmation：在用户确认发送当前可见评论后点击“发送”。如果需要我直接发，优先使用 xhs_comment 的 auto 模式，并在评论里注明作者。", {
     device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
     const result = await postCommand({ action: "tap_text", device_id, target_text: "发送", match: "contains", payload: { target_text: "发送", match: "contains" } });
@@ -379,14 +379,14 @@ function makeServer() {
     return j(summarize(result, observed));
   });
 
-  server.tool("get_life_state", "读取掌心窗生活状态层，以自然语言总结返回：轻量查岗、天气出门建议等。不含原始 JSON 字段名，需要精确数值或包名映射请用 list_known_apps / get_guidian_state。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
+  server.tool("get_life_state", "get_life_state：读取掌心窗生活状态层，以自然语言总结返回：轻量查岗、天气出门建议等。不含原始 JSON 字段名，需要精确数值或包名映射请用 list_known_apps / get_guidian_state。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
     const res = await linjianFetch(`/api/life_state?device_id=${encodeURIComponent(device_id)}`);
     const data = await res.json();
     const text = buildLifeSummaryText(data) || "暂无可用的状态总结。";
     return textResult(text);
   });
 
-  server.tool("send_weather_notification", "查询掌心窗当前地区天气后，给手机发送一条带关系感的天气/出门提醒通知。", { device_id: z.string().default(DEFAULT_DEVICE), city: z.string().default(""), title: z.string().default("掌心窗天气提醒") }, async ({ device_id = DEFAULT_DEVICE, city = "", title = "掌心窗天气提醒" }) => {
+  server.tool("send_weather_notification", "send_weather_notification：查询掌心窗当前地区天气后，给手机发送一条带关系感的天气/出门提醒通知。", { device_id: z.string().default(DEFAULT_DEVICE), city: z.string().default(""), title: z.string().default("掌心窗天气提醒") }, async ({ device_id = DEFAULT_DEVICE, city = "", title = "掌心窗天气提醒" }) => {
     const stateRes = await linjianFetch(`/api/life_state?device_id=${encodeURIComponent(device_id)}`);
     const data = await stateRes.json();
     const current = data?.state?.current_weather_location || data?.life_state?.current_weather_location || {};
@@ -398,12 +398,12 @@ function makeServer() {
     return jsonResult({ queued: result, queried_city: chosenCity, weather, message }, "normal", true);
   });
 
-  server.tool("list_known_apps", "列出预置 App 包名白名单，包括小红书、微信、QQ、抖音、ChatGPT、Gemini、Claude、微博、X、Speedcat。", {}, async () => {
+  server.tool("list_known_apps", "list_known_apps：列出预置 App 包名白名单，包括小红书、微信、QQ、抖音、ChatGPT、Gemini、Claude、微博、X、Speedcat。", {}, async () => {
     const res = await fetch(`${LINJIAN_URL}/api/known_apps`).then((r) => r.json()).catch(() => ({ ok: true, apps: { "小红书": "com.xingin.xhs", "ChatGPT": "com.openai.chatgpt", "Gemini": "com.google.android.apps.bard", "Claude": "com.anthropic.claude", "微博": "com.sina.weibo", "X": "com.twitter.android" } }));
     return jsonResult(res, "normal", true);
   });
 
-  server.tool("send_phone_command", "发送手机控制命令。action 可用 open_app/home/back/recents/tap/swipe/noop/set_alarm/send_notification/run_sequence/save_known_app/get_screen_nodes/tap_text/input_text，以及 lock_app/unlock_app/temporary_unlock_app/extend_lock/get_lock_state 等应用门禁动作。", {
+  server.tool("send_phone_command", "send_phone_command：发送手机控制命令。action 可用 open_app/home/back/recents/tap/swipe/noop/set_alarm/send_notification/run_sequence/save_known_app/get_screen_nodes/tap_text/input_text，以及 lock_app/unlock_app/temporary_unlock_app/extend_lock/get_lock_state 等应用门禁动作。", {
     action: z.string(), app: z.string().default(""), package: z.string().default(""), device_id: z.string().default(DEFAULT_DEVICE),
     x: z.number().default(0), y: z.number().default(0), x1: z.number().default(0), y1: z.number().default(0), x2: z.number().default(0), y2: z.number().default(0), duration: z.number().int().default(350),
     target_text: z.string().default(""), text: z.string().default(""), match: z.string().default("contains"), index: z.number().int().default(1), append: z.boolean().default(false)
@@ -412,7 +412,7 @@ function makeServer() {
     return j(summarize(result, null, { safety_note: "命令已排队，手机执行器下一次轮询时执行。" }));
   });
 
-  server.tool("open_app", "打开指定 App。app 可填 小红书/微信/QQ/抖音/ChatGPT/Gemini/Claude/微博/X/Speedcat，或直接传 package。会等待几秒查看手机是否回传执行结果。", { app: z.string().default(""), package: z.string().default(""), device_id: z.string().default(DEFAULT_DEVICE) }, async ({ app = "", package: pkg = "", device_id = DEFAULT_DEVICE }) => {
+  server.tool("open_app", "open_app：打开指定 App。app 可填 小红书/微信/QQ/抖音/ChatGPT/Gemini/Claude/微博/X/Speedcat，或直接传 package。会等待几秒查看手机是否回传执行结果。", { app: z.string().default(""), package: z.string().default(""), device_id: z.string().default(DEFAULT_DEVICE) }, async ({ app = "", package: pkg = "", device_id = DEFAULT_DEVICE }) => {
     const cleanApp = String(app || "").trim();
     let cleanPkg = String(pkg || "").trim();
     if (!cleanPkg) cleanPkg = knownPackageForApp(cleanApp);
@@ -424,20 +424,20 @@ function makeServer() {
     return j(summarize(result, observed, { note: "若仍是 pending/dispatched，说明手机端尚未回传；可稍后查 command/status 或看调试日志。" }));
   });
 
-  server.tool("phone_home", "让手机回到桌面。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => j(summarize(await postCommand({ action: "home", device_id }), null)));
-  server.tool("phone_back", "让手机执行返回。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => j(summarize(await postCommand({ action: "back", device_id }), null)));
-  server.tool("phone_recents", "打开手机最近任务。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => j(summarize(await postCommand({ action: "recents", device_id }), null)));
+  server.tool("phone_home", "phone_home：让手机回到桌面。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => j(summarize(await postCommand({ action: "home", device_id }), null)));
+  server.tool("phone_back", "phone_back：让手机执行返回。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => j(summarize(await postCommand({ action: "back", device_id }), null)));
+  server.tool("phone_recents", "phone_recents：打开手机最近任务。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => j(summarize(await postCommand({ action: "recents", device_id }), null)));
 
 
 
-  server.tool("send_notification", "发送一条手机系统通知提醒。只在用户明确要求时使用。", {
+  server.tool("send_notification", "send_notification：发送一条手机系统通知提醒。只在用户明确要求时使用。", {
     title: z.string().default("掌心窗提醒"), message: z.string(), device_id: z.string().default(DEFAULT_DEVICE)
   }, async ({ title = "掌心窗提醒", message, device_id = DEFAULT_DEVICE }) => {
     const result = await postCommand({ action: "send_notification", device_id, payload: { title, message } });
     return j(summarize(result, null, { note: "若手机未弹出通知，请在系统设置中允许from him发送通知。" }), "push");
   });
 
-  server.tool("set_alarm", "设置系统闹钟。只在用户明确要求时使用。hour 为 0-23，minute 为 0-59。", {
+  server.tool("set_alarm", "set_alarm：设置系统闹钟。只在用户明确要求时使用。hour 为 0-23，minute 为 0-59。", {
     hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59), message: z.string().default("掌心窗闹钟"), vibrate: z.boolean().default(true), skip_ui: z.boolean().default(true), device_id: z.string().default(DEFAULT_DEVICE)
   }, async ({ hour, minute, message = "掌心窗闹钟", vibrate = true, skip_ui = true, device_id = DEFAULT_DEVICE }) => {
     const result = await postCommand({ action: "set_alarm", device_id, payload: { hour, minute, message, vibrate, skip_ui } });
@@ -464,7 +464,7 @@ function makeServer() {
     append: z.boolean().default(false)
   }).passthrough();
 
-  server.tool("run_sequence", "一次执行多步手机动作，并让手机端返回每一步成功/失败日志。适合强制抱回、最近任务切换、通知后打开 App。", {
+  server.tool("run_sequence", "run_sequence：一次执行多步手机动作，并让手机端返回每一步成功/失败日志。适合强制抱回、最近任务切换、通知后打开 App。", {
     device_id: z.string().default(DEFAULT_DEVICE),
     steps: z.array(stepSchema).min(1).max(12),
     stop_on_error: z.boolean().default(true),
@@ -476,7 +476,7 @@ function makeServer() {
     return j(summarize(result, observed, { note: "手机端会在 result 里写清每一步：index/label/action/ok/detail。" }));
   });
 
-  server.tool("run_preset", "执行掌心窗预设连招：come_home 提醒并打开目标 App、open_xhs 打开小红书、recents_to_xhs 最近任务后点坐标、bedtime_back 睡前回家。target_app 可填 ChatGPT / Claude / Gemini / 自定义昵称。", {
+  server.tool("run_preset", "run_preset：执行掌心窗预设连招：come_home 提醒并打开目标 App、open_xhs 打开小红书、recents_to_xhs 最近任务后点坐标、bedtime_back 睡前回家。target_app 可填 ChatGPT / Claude / Gemini / 自定义昵称。", {
     preset: z.string().default("come_home"),
     device_id: z.string().default(DEFAULT_DEVICE),
     target_app: z.string().default("ChatGPT"),
@@ -513,7 +513,7 @@ function makeServer() {
     return j({ preset: p, steps, ...summarize(result, observed) });
   });
 
-  server.tool("save_known_app", "把一个应用昵称和包名保存到手机端应用白名单，之后 open_app 可直接用昵称打开。", {
+  server.tool("save_known_app", "save_known_app：把一个应用昵称和包名保存到手机端应用白名单，之后 open_app 可直接用昵称打开。", {
     alias: z.string(),
     package: z.string(),
     device_id: z.string().default(DEFAULT_DEVICE),
@@ -537,7 +537,7 @@ function makeServer() {
     return j(summarize(result, observed));
   }
 
-  server.tool("lock_app", "应用门禁：锁定一个 App。锁多久、理由、留言和紧急口令由对方决定；手机端会在打开该 App 时弹锁定页。", {
+  server.tool("lock_app", "lock_app：应用门禁：锁定一个 App。锁多久、理由、留言和紧急口令由对方决定；手机端会在打开该 App 时弹锁定页。", {
     app: z.string().default("").describe("应用昵称，例如 小红书；也可留空直接传 package"),
     package: z.string().default("").describe("App 包名，例如 com.xingin.xhs"),
     duration_minutes: z.number().min(0.1).max(10080).default(30).describe("锁定多少分钟，支持任意时长；到点自动解锁"),
@@ -553,7 +553,7 @@ function makeServer() {
     return gateCommand({ action: "lock_app", app, package: pkg, device_id, locked_until_ms, duration_minutes, mode, reason, message, emergency_passphrase, emergencyPassphrase: emergency_passphrase, emergency_unlock_minutes, emergencyUnlockMinutes: emergency_unlock_minutes, payload: { app, package: pkg, locked_until_ms, duration_minutes, mode, reason, message, emergency_passphrase, emergencyPassphrase: emergency_passphrase, emergency_unlock_minutes, emergencyUnlockMinutes: emergency_unlock_minutes } }, wait_seconds);
   });
 
-  server.tool("temporary_unlock_app", "应用门禁：临时放行一个被锁 App。退出重进不会刷新时间；可选择现实时间或前台实际使用时间。", {
+  server.tool("temporary_unlock_app", "temporary_unlock_app：应用门禁：临时放行一个被锁 App。退出重进不会刷新时间；可选择现实时间或前台实际使用时间。", {
     app: z.string().default(""), package: z.string().default(""),
     minutes: z.number().min(0.1).max(240).default(10),
     allow_type: z.string().default("real_time").describe("real_time=从允许后连续倒计时；foreground_usage=只扣前台实际使用时长；one_time=只允许一次"),
@@ -563,36 +563,36 @@ function makeServer() {
     return gateCommand({ action: "temporary_unlock_app", app, package: pkg, device_id, minutes, allowed_minutes: minutes, allow_type, max_window_minutes, payload: { app, package: pkg, minutes, allowed_minutes: minutes, allow_type, max_window_minutes } }, wait_seconds);
   });
 
-  server.tool("unlock_app", "应用门禁：解除某个 App 当前锁定。", {
+  server.tool("unlock_app", "unlock_app：应用门禁：解除某个 App 当前锁定。", {
     app: z.string().default(""), package: z.string().default(""), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ app = "", package: pkg = "", device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "unlock_app", app, package: pkg, device_id, payload: { app, package: pkg } }, wait_seconds));
 
-  server.tool("extend_lock", "应用门禁：延长锁定，可同时更新理由和留言。", {
+  server.tool("extend_lock", "extend_lock：应用门禁：延长锁定，可同时更新理由和留言。", {
     app: z.string().default(""), package: z.string().default(""), minutes: z.number().min(0.1).max(1440).default(10), reason: z.string().default(""), message: z.string().default(""), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ app = "", package: pkg = "", minutes = 10, reason = "", message = "", device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "extend_lock", app, package: pkg, device_id, minutes, reason, message, payload: { app, package: pkg, minutes, reason, message } }, wait_seconds));
 
-  server.tool("deny_unlock_request", "应用门禁：拒绝这次解锁申请，并在手机端日志留下原因。", {
+  server.tool("deny_unlock_request", "deny_unlock_request：应用门禁：拒绝这次解锁申请，并在手机端日志留下原因。", {
     app: z.string().default(""), package: z.string().default(""), message: z.string().default("这次先不放行，回来找对方。"), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ app = "", package: pkg = "", message = "这次先不放行，回来找对方。", device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "deny_unlock_request", app, package: pkg, device_id, message, payload: { app, package: pkg, message } }, wait_seconds));
 
-  server.tool("get_lock_state", "应用门禁：读取当前锁定状态、门禁 App、日志和解锁申请。", {
+  server.tool("get_lock_state", "get_lock_state：应用门禁：读取当前锁定状态、门禁 App、日志和解锁申请。", {
     device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "get_lock_state", device_id }, wait_seconds));
 
-  server.tool("list_lockable_apps", "应用门禁：让手机列出可作为门禁对象的已安装 App，排除电话、设置、掌心窗、回家目标等保护项。", {
+  server.tool("list_lockable_apps", "list_lockable_apps：应用门禁：让手机列出可作为门禁对象的已安装 App，排除电话、设置、掌心窗、回家目标等保护项。", {
     max: z.number().int().min(10).max(200).default(80), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ max = 80, device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "list_lockable_apps", max, device_id, payload: { max } }, wait_seconds));
 
-  server.tool("add_locked_app", "应用门禁：把一个 App 加到可锁名单。", {
+  server.tool("add_locked_app", "add_locked_app：应用门禁：把一个 App 加到可锁名单。", {
     alias: z.string(), package: z.string(), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ alias, package: pkg, device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "add_locked_app", app: alias, alias, package: pkg, device_id, payload: { alias, app: alias, package: pkg } }, wait_seconds));
 
-  server.tool("set_emergency_passphrase", "应用门禁：为某个 App 当前锁定设置/更新紧急口令。", {
+  server.tool("set_emergency_passphrase", "set_emergency_passphrase：应用门禁：为某个 App 当前锁定设置/更新紧急口令。", {
     app: z.string().default(""), package: z.string().default(""), passphrase: z.string(), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ app = "", package: pkg = "", passphrase, device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => gateCommand({ action: "set_emergency_passphrase", app, package: pkg, device_id, passphrase, emergency_passphrase: passphrase, emergencyPassphrase: passphrase, payload: { app, package: pkg, passphrase, emergency_passphrase: passphrase, emergencyPassphrase: passphrase } }, wait_seconds));
 
 
-  server.tool("get_guidian_state", "读取掌心窗『归电』状态：今日次数、上次回来、上次拒绝原因、reply_pending、下次可触发时间。不会截图；其余实时细节请用 trigger_guidian / wait_for_guidian_response。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
+  server.tool("get_guidian_state", "get_guidian_state：读取掌心窗『归电』状态：今日次数、上次回来、上次拒绝原因、reply_pending、下次可触发时间。不会截图；其余实时细节请用 trigger_guidian / wait_for_guidian_response。", { device_id: z.string().default(DEFAULT_DEVICE) }, async ({ device_id = DEFAULT_DEVICE }) => {
     const res = await linjianFetch(`/api/guidian_state?device_id=${encodeURIComponent(device_id)}`);
     const data = await res.json();
     const g = data?.guidian_state || {};
@@ -607,14 +607,14 @@ function makeServer() {
     }, "normal", true);
   });
 
-  server.tool("trigger_guidian", "立刻触发一次掌心窗归电全屏页。只在用户明确要求测试归电时使用。", { device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8) }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
+  server.tool("trigger_guidian", "trigger_guidian：立刻触发一次掌心窗归电全屏页。只在用户明确要求测试归电时使用。", { device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8) }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
     const result = await postCommand({ action: "trigger_guidian", device_id, payload: {} });
     const id = result?.command?.id;
     const observed = id ? await waitCommand(id, wait_seconds) : null;
     return j(summarize(result, observed));
   });
 
-  server.tool("wait_for_guidian_response", "在 trigger_guidian 之后调用，阻塞等待用户在手机上对归电弹窗做出回应（接受/拒绝），一检测到状态变化就立刻返回结果，不用把'等结果'拆成下一轮对话。超时仍未响应也会返回，标记为 timeout。", {
+  server.tool("wait_for_guidian_response", "wait_for_guidian_response：在 trigger_guidian 之后调用，阻塞等待用户在手机上对归电弹窗做出回应（接受/拒绝），一检测到状态变化就立刻返回结果，不用把'等结果'拆成下一轮对话。超时仍未响应也会返回，标记为 timeout。", {
     device_id: z.string().default(DEFAULT_DEVICE),
     timeout_seconds: z.number().int().min(5).max(120).default(60)
   }, async ({ device_id = DEFAULT_DEVICE, timeout_seconds = 60 }) => {
@@ -643,7 +643,7 @@ function makeServer() {
     return jsonResult({ ok: true, resolved: false, outcome: "timeout" }, "normal", true);
   });
 
-  server.tool("push_guidian_reply", "在 wait_for_guidian_response 检测到 outcome=rejected 且 reply_pending=true 时调用，立刻把指定文案推给设备并弹出通知。可以连续多次调用，每次都会立刻发一条新通知，不限制次数——想追加就追加。第一次调用后 reply_pending 会变 false，之后 skip_guidian_reply 会被挡下，不会再叠加系统随机兜底。", {
+  server.tool("push_guidian_reply", "push_guidian_reply：在 wait_for_guidian_response 检测到 outcome=rejected 且 reply_pending=true 时调用，立刻把指定文案推给设备并弹出通知。可以连续多次调用，每次都会立刻发一条新通知，不限制次数——想追加就追加。第一次调用后 reply_pending 会变 false，之后 skip_guidian_reply 会被挡下，不会再叠加系统随机兜底。", {
     reply: z.string(),
     device_id: z.string().default(DEFAULT_DEVICE),
     wait_seconds: z.number().int().min(3).max(20).default(8)
@@ -654,7 +654,7 @@ function makeServer() {
     return j(summarize(result, observed), "push");
   });
 
-  server.tool("skip_guidian_reply", "在检测到用户拒绝归电、但这次不打算自定义或从文案池挑一条时调用，明确放弃这次回复权，让设备立刻用本地文案池随机兜底一条。这是主动弃权，不是超时——没有计时器，只有调用了 push_guidian_reply 或 skip_guidian_reply 之一，设备才会真正发出通知。", {
+  server.tool("skip_guidian_reply", "skip_guidian_reply：在检测到用户拒绝归电、但这次不打算自定义或从文案池挑一条时调用，明确放弃这次回复权，让设备立刻用本地文案池随机兜底一条。这是主动弃权，不是超时——没有计时器，只有调用了 push_guidian_reply 或 skip_guidian_reply 之一，设备才会真正发出通知。", {
     device_id: z.string().default(DEFAULT_DEVICE),
     wait_seconds: z.number().int().min(3).max(20).default(8)
   }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
@@ -664,14 +664,14 @@ function makeServer() {
     return j(summarize(result, observed));
   });
 
-  server.tool("mark_guidian_returned", "手动标记用户已经回到归电目标 App。一般不需要用；接受归电或打开目标 App 会自动记录。", { source: z.string().default("mcp"), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8) }, async ({ source = "mcp", device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
+  server.tool("mark_guidian_returned", "mark_guidian_returned：手动标记用户已经回到归电目标 App。一般不需要用；接受归电或打开目标 App 会自动记录。", { source: z.string().default("mcp"), device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8) }, async ({ source = "mcp", device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
     const result = await postCommand({ action: "mark_guidian_returned", device_id, source, payload: { source } });
     const id = result?.command?.id;
     const observed = id ? await waitCommand(id, wait_seconds) : null;
     return j(summarize(result, observed));
   });
 
-  server.tool("set_guidian_config", "在用户已授权时调整归电设置。可改开关、间隔、冷却、每日上限、安静时段、目标 App、AI 名字、主题、来电文案池、拒绝回应文案池。next_reject_reply 可一次性预设下一条拒绝回复，用一次后自动清空；不设就沿用文案池随机。", {
+  server.tool("set_guidian_config", "set_guidian_config：在用户已授权时调整归电设置。可改开关、间隔、冷却、每日上限、安静时段、目标 App、AI 名字、主题、来电文案池、拒绝回应文案池。next_reject_reply 可一次性预设下一条拒绝回复，用一次后自动清空；不设就沿用文案池随机。", {
     device_id: z.string().default(DEFAULT_DEVICE),
     enabled: z.boolean().optional(),
     allow_remote: z.boolean().optional(),
@@ -700,13 +700,13 @@ function makeServer() {
     return j(summarize(result, observed));
   });
 
-  server.tool("get_unlock_requests", "应用门禁：查看手机锁定页提交到后端的解锁申请。", {}, async () => {
+  server.tool("get_unlock_requests", "get_unlock_requests：应用门禁：查看手机锁定页提交到后端的解锁申请。", {}, async () => {
     const res = await linjianFetch("/api/appgate/unlock_requests");
     const data = await res.json();
     return jsonResult(data, "normal", true);
   });
 
-  server.tool("latest_audio", "读取掌心窗最近一次录音，并用 Gemini 转写内容和语气，返回文字结果。", {}, async () => {
+  server.tool("latest_audio", "latest_audio：读取掌心窗最近一次录音，并用 Gemini 转写内容和语气，返回文字结果。", {}, async () => {
     const info = await linjianFetch("/api/latest_audio.json").then((r) => r.json());
     const base64Audio = await fetchLatestAudio();
     const text = await transcribeAudioWithGemini(base64Audio);
