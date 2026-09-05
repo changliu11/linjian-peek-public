@@ -607,14 +607,14 @@ function makeServer() {
     }, "normal", true);
   });
 
-  server.tool("trigger_guidian", "trigger_guidian：立刻触发一次掌心窗归电全屏页。只在用户明确要求测试归电时使用。", { device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8) }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
+  server.tool("trigger_guidian", "trigger_guidian：触发掌心窗归电全屏页，之后调用wait_for_guidian_response查看结果。", { device_id: z.string().default(DEFAULT_DEVICE), wait_seconds: z.number().int().min(3).max(20).default(8) }, async ({ device_id = DEFAULT_DEVICE, wait_seconds = 8 }) => {
     const result = await postCommand({ action: "trigger_guidian", device_id, payload: {} });
     const id = result?.command?.id;
     const observed = id ? await waitCommand(id, wait_seconds) : null;
     return j(summarize(result, observed));
   });
 
-  server.tool("wait_for_guidian_response", "wait_for_guidian_response：在 trigger_guidian 之后调用，阻塞等待用户在手机上对归电弹窗做出回应（接受/拒绝），一检测到状态变化就立刻返回结果，不用把'等结果'拆成下一轮对话。超时仍未响应也会返回，标记为 timeout。", {
+  server.tool("wait_for_guidian_response", "wait_for_guidian_response：等待用户在手机上对归电弹窗做出回应（接受/拒绝），一检测到状态变化就立刻返回结果，不用把'等结果'拆成下一轮对话。超时仍未响应也会返回，标记为 timeout。", {
     device_id: z.string().default(DEFAULT_DEVICE),
     timeout_seconds: z.number().int().min(5).max(120).default(60)
   }, async ({ device_id = DEFAULT_DEVICE, timeout_seconds = 60 }) => {
