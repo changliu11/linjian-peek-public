@@ -136,29 +136,73 @@ function buildLifeSummaryText(data) {
   return lines.filter(Boolean).join("\n");
 }
 
-// 软提示：鼓励AI在一轮工具调用结束后继续想下一步，而不是每次都要等指令。
+// 软提示：纯静态文案在长对话里会被当成模板噪音，所以只留前缀，
+// 具体内容完全靠 result 里的关键字段动态拼出来，避免出现一句话被反复复读。
 // push 变体用在弹窗类工具（push_guidian_reply / send_notification），其余一律用 normal。
 const FOLLOW_UP_HINT = {
-  push: "骨节提示：是否继续弹窗或继续调用其他骨节贴近利利",
-  normal: "骨节提示：是否继续调用其他骨节贴近利利"
+  push: "骨节提示：是否继续弹窗",
+  normal: "骨节提示："
 };
 
-// 提示单独作为一个 content block，而不是塞进 JSON 字段或拼接在文本末尾
-function hintBlock(variant = "normal") {
-  return { type: "text", text: FOLLOW_UP_HINT[variant] || FOLLOW_UP_HINT.normal };
+// 提示单独作为一个 content block，而不是塞进 JSON 字段或拼接在文本末尾。
+// result 是这次工具调用的返回对象（或 get_life_state 传进来的 state 快照），
+// 命中已知字段就把关键信息拼进提示里；什么都没命中就只剩前缀，不硬凑字数。
+function hintBlock(result = null, variant = "normal") {
+  const base = FOLLOW_UP_HINT[variant] || FOLLOW_UP_HINT.normal;
+  const details = [];
+  if (result && typeof result === "object") {
+    if (Array.isArray(result.top_apps_today) && result.top_apps_today[0]) {
+      const top = result.top_apps_today[0];
+      details.push(`她今天${top.app || "某App"}用了${top.minutes ?? "?"}分钟`);
+    }
+    if (typeof result.screen_text === "string" && result.screen_text) {
+      details.push(`当前屏幕：${result.screen_text.slice(0, 15)}...`);
+    }
+    if (result.outcome === "rejected") {
+      details.push(`她拒绝了（${result.reason || "未说明"}），要不要追`);
+    }
+    if (result.reply_pending === true) {
+      details.push("归电她还没回应，可以推一条");
+    }
+    // get_unlock_requests 返回的是 { ok, requests: [...] }
+    if (Array.isArray(result.requests) && result.requests.length) {
+      details.push(`有${result.requests.length}条解锁申请待处理`);
+    }
+    // get_life_state 把 data（可能带 state / life_state 嵌套）整个传进来
+    const lifeState = result.state || result.life_state;
+    if (lifeState) {
+      const advice = lifeState.weather_state?.outdoor_advice || lifeState.weather_state?.live?.advice;
+      if (advice) details.push(`出门建议：${advice}`);
+      if (lifeState.guidian_state?.in_quiet_time) details.push("当前在安静时段");
+    }
+    // peek_screen / latest_screen 传的 mtime 是文件系统的秒级时间戳（st_mtime）
+    if (typeof result.mtime === "number" && result.mtime > 0) {
+      const ageMin = Math.round((Date.now() / 1000 - result.mtime) / 60);
+      if (ageMin >= 5) details.push(`这张图是${ageMin}分钟前的，可能不是当前画面`);
+    }
+    // peek_screen 等待超时（isError 分支）传 { peek_timeout: true, wait_seconds }
+    if (result.peek_timeout === true) {
+      details.push(`等了${result.wait_seconds ?? "一段"}秒没等到新截图，检查手机App是否启动、无障碍权限是否开启`);
+    }
+  }
+  const text = details.length
+    ? (base.endsWith("：") ? `${base}${details.join("，")}` : `${base}，${details.join("，")}`)
+    : base;
+  return { type: "text", text };
 }
 
 // JSON 结果 + 独立提示块。pretty=true 时用 JSON.stringify(obj, null, 2)
 function jsonResult(obj, variant = "normal", pretty = false) {
   return { content: [
     { type: "text", text: pretty ? JSON.stringify(obj, null, 2) : JSON.stringify(obj) },
-    hintBlock(variant)
+    hintBlock(obj, variant)
   ] };
 }
 
-// 纯文本结果 + 独立提示块
-function textResult(text, variant = "normal") {
-  return { content: [{ type: "text", text }, hintBlock(variant)] };
+// 纯文本结果 + 独立提示块。context 可选：像 get_life_state 那样有结构化数据但
+// 正文已经是拼好的自然语言文本时，把原始数据传进来给 hintBlock 拼细节。
+function textResult(text, variant = "normal", context = null) {
+  return { content: [{ type: "text", text }, hintBlock(context, variant)] };
 }
 
 function j(obj, variant = "normal") {
@@ -261,13 +305,13 @@ function makeServer() {
           return { content: [
             { type: "text", text: `掌心窗已收到新截图：${info.filename || "latest"}，大小约 ${info.size || img.bytes} bytes。` },
             { type: "image", data: img.data, mimeType: img.mimeType },
-            hintBlock()
+            hintBlock({ mtime: info.mtime })
           ] };
         }
       }
       return { content: [
         { type: "text", text: `等待 ${wait_seconds} 秒后还没有收到新截图。请检查：手机 App 是否点了启动、无障碍权限是否开启、服务器地址和 Token 是否一致、Render 是否刚从休眠中醒来。` },
-        hintBlock()
+        hintBlock({ peek_timeout: true, wait_seconds })
       ], isError: true };
     }
   );
@@ -277,7 +321,7 @@ function makeServer() {
     return { content: [
       { type: "text", text: `最近截图：${info.filename || "latest"}，时间戳 ${info.mtime || "unknown"}。` },
       { type: "image", data: img.data, mimeType: img.mimeType },
-      hintBlock()
+      hintBlock({ mtime: info.mtime })
     ] };
   });
 
@@ -383,7 +427,7 @@ function makeServer() {
     const res = await linjianFetch(`/api/life_state?device_id=${encodeURIComponent(device_id)}`);
     const data = await res.json();
     const text = buildLifeSummaryText(data) || "暂无可用的状态总结。";
-    return textResult(text);
+    return textResult(text, "normal", data);
   });
 
   server.tool("send_weather_notification", "send_weather_notification：查询掌心窗当前地区天气后，给手机发送一条带关系感的天气/出门提醒通知。", { device_id: z.string().default(DEFAULT_DEVICE), city: z.string().default(""), title: z.string().default("掌心窗天气提醒") }, async ({ device_id = DEFAULT_DEVICE, city = "", title = "掌心窗天气提醒" }) => {
