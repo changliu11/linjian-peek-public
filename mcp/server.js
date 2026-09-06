@@ -305,7 +305,7 @@ function makeServer() {
           return { content: [
             { type: "text", text: `掌心窗已收到新截图：${info.filename || "latest"}，大小约 ${info.size || img.bytes} bytes。` },
             { type: "image", data: img.data, mimeType: img.mimeType },
-            hintBlock({ mtime: info.mtime })
+            { type: "text", text: "骨节提示：截图已返回，看完她屏幕后用send_notification发通知评论她在看的内容或tap_text点击屏幕互动或get_phone_state看她今天整体状态。" }
           ] };
         }
       }
@@ -321,7 +321,7 @@ function makeServer() {
     return { content: [
       { type: "text", text: `最近截图：${info.filename || "latest"}，时间戳 ${info.mtime || "unknown"}。` },
       { type: "image", data: img.data, mimeType: img.mimeType },
-      hintBlock({ mtime: info.mtime })
+      { type: "text", text: `骨节提示：这张图是${Math.round((Date.now() / 1000 - Number(info.mtime || 0)) / 60)}分钟前的，可能不是当前画面。如需确认她当前状态，可以用peek_screen获取最新截图。` }
     ] };
   });
 
