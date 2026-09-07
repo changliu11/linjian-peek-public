@@ -13,6 +13,16 @@ const UPSTREAMS = [
     url: process.env.GALATEA_MCP_URL,
     token: process.env.GALATEA_MCP_TOKEN,
   },
+  {
+    // pc_knock 走 ngrok 转发出来的地址，形如
+    // https://xxxx.ngrok-free.app/mcp；token 要和 pc_knock 那边
+    // mcp_server.py 启动时设置的 PC_KNOCK_TOKEN 环境变量完全一致，
+    // 否则 pc_knock 自己的 Bearer Token 校验会直接拒绝这里的连接。
+    // ngrok 免费版地址每次重启都会变，记得同步更新这里的 URL。
+    name: 'pc_knock',
+    url: process.env.PC_KNOCK_MCP_URL,
+    token: process.env.PC_KNOCK_TOKEN,
+  },
 ];
 
 const cache = new Map();
@@ -107,6 +117,37 @@ async function main() {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, mcp-session-id');
     if (req.method === 'OPTIONS') return res.sendStatus(200);
+    next();
+  });
+
+  // ---------------------------------------------------------------------
+  // 客户端 → 聚合器的鉴权。之前只有"聚合器 → 各上游"这一段带了 token
+  // （LINJIAN_TOKEN / GALATEA_MCP_TOKEN 等），"谁能连聚合器本身"这一层
+  // 一直是完全敞开的——任何人拿到这个 Render URL 就能不带任何凭证直接
+  // 列出/调用全部工具。
+  //
+  // 注意：claude.ai 的自定义连接器界面只能填一个 URL，没有地方让你手动
+  // 加 Authorization 头，所以这里不查 header，改成从 URL 的查询参数
+  // ?token=xxx 里取。对应到 claude.ai 连接器设置里：
+  //   - Remote MCP server URL 填 "https://<你的域名>/mcp?token=<AGGREGATOR_TOKEN 的值>"
+  //   - Authentication 选 "None"（图3里那句 "for servers that use an API
+  //     key instead of OAuth" 说的就是这种用法，不要选 "Always required"，
+  //     聚合器没有实现真正的 OAuth 协议，选了也走不通）
+  //
+  // /health 故意不校验，留给外部监控探活用，不涉及任何工具调用。
+  //
+  // 没设置 AGGREGATOR_TOKEN 环境变量时不做校验、直接放行（方便本地起
+  // 服务调试），但这也意味着：真正对外（比如接进 Home）之前必须先在
+  // Render 上配置这个环境变量，否则跟没加这层是一样的。
+  app.use('/mcp', (req, res, next) => {
+    const expected = process.env.AGGREGATOR_TOKEN;
+    if (!expected) {
+      console.warn('[警告] 未设置 AGGREGATOR_TOKEN，/mcp 端点当前不做任何鉴权校验');
+      return next();
+    }
+    if (req.query.token !== expected) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
     next();
   });
 
