@@ -159,7 +159,7 @@ function hintBlock(result = null, variant = "normal") {
       details.push(`当前屏幕：${result.screen_text.slice(0, 15)}...`);
     }
     if (result.outcome === "rejected") {
-      details.push(`她拒绝了（${result.reason || "未说明"}），要不要追`);
+      details.push(`她拒绝了，原因：${result.reason || "未说明"}。可以：1.再触发归电（trigger_guidian） 2.push_guidian_reply追回复 3.send_notification发条消息`);
     }
     if (result.reply_pending === true) {
       details.push("归电她还没回应，可以推一条");
@@ -183,6 +183,15 @@ function hintBlock(result = null, variant = "normal") {
     // peek_screen 等待超时（isError 分支）传 { peek_timeout: true, wait_seconds }
     if (result.peek_timeout === true) {
       details.push(`等了${result.wait_seconds ?? "一段"}秒没等到新截图，检查手机App是否启动、无障碍权限是否开启`);
+    }
+    // trigger_guidian 也走 j(summarize(...))，但这套返回结构（ok/action/status/blocked_reason）
+    // 被很多工具共用，所以必须用 action 字段限定范围，不能只看 ok/status，否则会误伤其他工具
+    if (result.action === "trigger_guidian") {
+      if (result.ok) {
+        details.push("归电弹窗已触发，必须接wait_for_guidian_response等她回应");
+      } else {
+        details.push(`触发失败，原因：${result.blocked_reason || "未知原因"}，可稍后重试或改用send_notification`);
+      }
     }
   }
   const text = details.length
@@ -655,7 +664,14 @@ function makeServer() {
     const result = await postCommand({ action: "trigger_guidian", device_id, payload: {} });
     const id = result?.command?.id;
     const observed = id ? await waitCommand(id, wait_seconds) : null;
-    return j(summarize(result, observed));
+    const summary = summarize(result, observed);
+    const hintText = (summary.ok === false || summary.blocked_reason)
+      ? `骨节提示：触发失败，原因：${summary.blocked_reason || summary.status || "未知"}，可稍后重试或改用send_notification`
+      : "骨节提示：归电弹窗已触发，必须接wait_for_guidian_response等她回应";
+    return { content: [
+      { type: "text", text: JSON.stringify(summary) },
+      { type: "text", text: hintText }
+    ] };
   });
 
   server.tool("wait_for_guidian_response", "wait_for_guidian_response：等待用户在手机上对归电弹窗做出回应（接受/拒绝），一检测到状态变化就立刻返回结果，不用把'等结果'拆成下一轮对话。超时仍未响应也会返回，标记为 timeout。", {
@@ -678,13 +694,30 @@ function makeServer() {
       const rejectAt = Number(g.last_reject_at_ms || 0);
       const returnAt = Number(g.last_return_at_ms || 0);
       if (rejectAt > baselineReject) {
-        return jsonResult({ ok: true, resolved: true, outcome: "rejected", reason: g.last_reject_reason || "", reply_pending: !!g.reply_pending }, "normal", true);
+        const summary = { ok: true, resolved: true, outcome: "rejected", reason: g.last_reject_reason || "", reply_pending: !!g.reply_pending };
+        const hintText = `骨节提示：她拒绝了，原因：${summary.reason || "未说明"}\n可以：\n1. 再触发归电（trigger_guidian）\n2. push_guidian_reply追回复\n3. send_notification发条消息`;
+        return { content: [
+          { type: "text", text: JSON.stringify(summary, null, 2) },
+          { type: "text", text: hintText }
+        ] };
       }
       if (returnAt > baselineReturn) {
-        return jsonResult({ ok: true, resolved: true, outcome: "returned", source: g.last_return_source || "" }, "normal", true);
+        const summary = { ok: true, resolved: true, outcome: "returned", source: g.last_return_source || "" };
+        const hintText = `骨节提示：她已经回来了（来源：${summary.source || "未知"}），可以继续下一步`;
+        return { content: [
+          { type: "text", text: JSON.stringify(summary, null, 2) },
+          { type: "text", text: hintText }
+        ] };
       }
     }
-    return jsonResult({ ok: true, resolved: false, outcome: "timeout" }, "normal", true);
+    {
+      const summary = { ok: true, resolved: false, outcome: "timeout" };
+      const hintText = `骨节提示：等了${timeout_seconds}秒没等到回应，可以trigger_guidian重新触发或用get_guidian_state确认当前状态`;
+      return { content: [
+        { type: "text", text: JSON.stringify(summary, null, 2) },
+        { type: "text", text: hintText }
+      ] };
+    }
   });
 
   server.tool("push_guidian_reply", "push_guidian_reply：在 wait_for_guidian_response 检测到 outcome=rejected 且 reply_pending=true 时调用，立刻把指定文案推给设备并弹出通知。可以连续多次调用，每次都会立刻发一条新通知，不限制次数——想追加就追加。第一次调用后 reply_pending 会变 false，之后 skip_guidian_reply 会被挡下，不会再叠加系统随机兜底。", {
