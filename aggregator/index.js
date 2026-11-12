@@ -23,6 +23,11 @@ const UPSTREAMS = [
     url: process.env.PC_KNOCK_MCP_URL,
     token: process.env.PC_KNOCK_TOKEN,
   },
+  {
+    // 小机的相册：地址里自带钥匙，不需要 token
+    name: 'album',
+    url: process.env.ALBUM_MCP_URL,
+  },
 ];
 
 const cache = new Map();
