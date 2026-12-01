@@ -28,6 +28,12 @@ const UPSTREAMS = [
     name: 'album',
     url: process.env.ALBUM_MCP_URL,
   },
+  {
+    // 云电脑 box by Simular，用 Create key 生成的 cb_ 密钥
+    name: 'box',
+    url: process.env.BOX_MCP_URL,
+    token: process.env.BOX_TOKEN,
+  },
 ];
 
 const cache = new Map();
