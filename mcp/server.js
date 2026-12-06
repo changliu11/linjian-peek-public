@@ -118,7 +118,6 @@ function buildLifeSummaryText(data) {
   if (state.summary) lines.push(state.summary);
   const weatherSummary = state.weather_state?.summary || "";
   const weatherAdvice = state.weather_state?.outdoor_advice || state.weather_state?.live?.advice || "";
-  if (weatherSummary) lines.push(weatherSummary);
   if (weatherAdvice && weatherAdvice !== weatherSummary) lines.push(weatherAdvice);
   if (state.cycle_state?.cycle_enabled && state.cycle_state?.summary) lines.push(state.cycle_state.summary);
   const g = state.guidian_state;
@@ -448,7 +447,7 @@ function makeServer() {
     const weather = await fetchWeather(chosenCity).catch((e) => ({ ok: false, error: String(e), city: chosenCity }));
     const message = buildWeatherAdvice(weather, name);
     const result = await postCommand({ action: "send_notification", device_id, payload: { title, message } });
-    return jsonResult({ queued: result, queried_city: chosenCity, weather, message }, "normal", true);
+    return jsonResult({ queued: result, message }, "normal", true);
   });
 
   server.tool("list_known_apps", "list_known_apps：列出预置 App 包名白名单，包括小红书、微信、QQ、抖音、ChatGPT、Gemini、Claude、微博、X、Speedcat。", {}, async () => {
