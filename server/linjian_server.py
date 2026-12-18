@@ -283,6 +283,14 @@ class Handler(BaseHTTPRequestHandler):
             clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)
             if not clips: self._json(404, {"ok": False, "error": ERR_NOT_FOUND}); return
             self._send_bytes(200, clips[-1].read_bytes(), "audio/mp4"); return
+        if path == "/api/audio_features_selftest.json":
+            if not self._require_token(): return
+            try:
+                from audio_features import selftest
+                self._json(200, selftest())
+            except Exception as exc:
+                self._json(200, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            return
         if path == "/api/latest_audio_features.json":
             if not self._require_token(): return
             clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)

@@ -792,6 +792,11 @@ function makeServer() {
     return jsonResult(data, "normal", true);
   });
 
+  server.tool("audio_features_selftest", "audio_features_selftest：用已知音高的合成信号（220 Hz / 110 Hz 正弦、220 Hz 谐波、模拟气声）检验 audio_features 的基频算法，返回期望值和实测值。", {}, async () => {
+    const data = await linjianFetch("/api/audio_features_selftest.json", { timeout_ms: 90000 }).then((r) => r.json()).catch((err) => ({ ok: false, error: String(err?.message || err) }));
+    return textResult(JSON.stringify(data));
+  });
+
   server.tool("latest_audio", "latest_audio：读取掌心窗最近一次录音，返回 Gemini 的转写与听感（完整转写、重音、整体印象、音色质感），以及程序直接从音频算出的 audio_features JSON（总时长、有声段、基频 f0 均值/最低/最高与每 100ms 曲线、响度 RMS 每 100ms 曲线及最轻/最响位置、每段停顿、频谱重心、高低频能量比、非周期性）。不返回音频文件本身。", {}, async () => {
     const info = await linjianFetch("/api/latest_audio.json").then((r) => r.json());
     const base64Audio = await fetchLatestAudio();
