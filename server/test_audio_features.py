@@ -149,5 +149,41 @@ class NoSilenceTest(unittest.TestCase):
         self.assertEqual(features["speech_segments"], [])
 
 
+
+class RobustnessTest(unittest.TestCase):
+    """Failure modes seen in real recordings (suggested by Claude)."""
+
+    @staticmethod
+    def _padded(signal):
+        silence = np.zeros(int(SR * 0.5))
+        return np.concatenate([silence, signal, silence])
+
+    def test_rich_harmonics_do_not_jump_octave(self):
+        # 200 Hz with many strong harmonics: must not read as 100 or 400 Hz.
+        t = np.arange(int(SR * 1.5)) / SR
+        x = sum(np.sin(2 * np.pi * 200 * k * t) / k ** 0.5 for k in range(1, 16))
+        x = 0.3 * x / np.max(np.abs(x))
+        features = analyze_samples(self._padded(x), SR)
+        values = [v for v in features["curve"]["f0_hz"] if v is not None]
+        self.assertGreater(len(values), 10)
+        self.assertAlmostEqual(features["f0_hz"]["median"], 200, delta=3)
+        octave_errors = [v for v in values if abs(v - 200) > 20]
+        self.assertEqual(octave_errors, [])
+
+    def test_noisy_tone_lowers_confidence_without_wild_jumps(self):
+        rng = np.random.default_rng(11)
+        t = np.arange(int(SR * 1.5)) / SR
+        tone = 0.2 * np.sin(2 * np.pi * 220 * t) + 0.1 * np.sin(2 * np.pi * 440 * t)
+        clean = analyze_samples(self._padded(tone), SR)
+        noisy_signal = tone + rng.normal(0, 0.05, t.size)  # roughly 10 dB SNR
+        noisy = analyze_samples(self._padded(noisy_signal), SR)
+
+        self.assertAlmostEqual(noisy["f0_hz"]["median"], 220, delta=4)
+        self.assertLess(noisy["f0_hz"]["confidence_median"], clean["f0_hz"]["confidence_median"])
+        values = [v for v in noisy["curve"]["f0_hz"] if v is not None]
+        jumps = [v for v in values if abs(v - 220) > 22]
+        self.assertLessEqual(len(jumps), max(1, len(values) // 10))
+
+
 if __name__ == "__main__":
     unittest.main()
