@@ -283,6 +283,17 @@ class Handler(BaseHTTPRequestHandler):
             clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)
             if not clips: self._json(404, {"ok": False, "error": ERR_NOT_FOUND}); return
             self._send_bytes(200, clips[-1].read_bytes(), "audio/mp4"); return
+        if path == "/api/latest_audio_features.json":
+            if not self._require_token(): return
+            clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)
+            if not clips: self._json(404, {"ok": False, "error": ERR_NOT_FOUND}); return
+            clip = clips[-1]
+            try:
+                from audio_features import compute_features  # 需要 numpy + av，见 requirements.txt
+                feats = compute_features(clip)
+            except Exception as exc:
+                self._json(200, {"ok": False, "filename": clip.name, "error": f"{type(exc).__name__}: {exc}"}); return
+            self._json(200, {"ok": True, "filename": clip.name, "mtime": clip.stat().st_mtime, "audio_features": feats}); return
         self._json(404, {"ok": False, "error": ERR_BAD_METHOD})
 
     def do_POST(self) -> None:

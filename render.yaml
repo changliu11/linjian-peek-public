@@ -18,7 +18,7 @@ services:
     runtime: python
     plan: free
     rootDir: server
-    buildCommand: echo ok
+    buildCommand: pip install -r requirements.txt
     startCommand: python linjian_server.py
     envVars:
       - fromGroup: zhangxinchuang-public-shared
