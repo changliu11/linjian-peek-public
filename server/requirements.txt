@@ -1,0 +1,3 @@
+# Only used by /api/latest_audio_features.json (F0 via Praat).
+# ffmpeg itself is provided by Render's native runtime.
+praat-parselmouth==0.4.7

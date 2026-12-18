@@ -12,6 +12,10 @@
 - `get_phone_state(device_id)`：读取更轻量的当前包名、当前 App、无障碍状态和屏幕文本。
 - `get_screen_nodes(device_id, wait_seconds)`：读取当前屏幕无障碍节点，包含文字、控件类型、可点击状态和坐标。
 
+## 聆音
+
+- `latest_audio()`：读取最近一次录音，返回 JSON，不返回音频文件本身。`gemini_analysis` 是 Gemini 的文字结果；`audio_features` 是后端用 ffmpeg 解码 + Parselmouth/Praat 计算的声学特征：总时长、有声段起止、停顿、F0 均值/中位/最低/最高、每 100ms 一个点的 F0（接受范围 70–400Hz，超出丢弃，3 点中值滤波）/F0 置信度（Praat pitch strength，0–1）/RMS（dBFS）/频谱重心/高低频能量比曲线（紧凑数组，第 i 个点对应 i×0.1 至 (i+1)×0.1 秒），以及最响位置、最轻的有声位置、`voiced_ratio`（有声帧占全程比例）和 `voiced_ratio_of_speech`（有声帧占语音段比例）。`audio_features` 成功时，Gemini 提示词只保留【完整转写】【重音/加重的词】【整体印象】【音色质感】；特征计算失败时自动退回原来的完整语气分析提示词，`audio_features` 里会带 `ok:false` 和错误原因。高低频能量比（低频 100–1000Hz、高频 4000–10000Hz）越高/越不负，只代表高频能量相对越多，气声、齿音和环境噪声都可能把它抬高，不能单独当气声分数读。
+
 ## 通知、天气和提醒
 
 - `send_notification(title, message, device_id)`：给手机发一条系统通知。

@@ -272,7 +272,27 @@ async function fetchLatestAudio() {
   return Buffer.from(ab).toString("base64");
 }
 
-async function transcribeAudioWithGemini(base64Audio) {
+async function fetchAudioFeatures() {
+  // Acoustic features are computed by the Python backend, where the
+  // recording file lives.  Failure here must not fail latest_audio:
+  // the caller falls back to the full Gemini prompt instead.
+  try {
+    const res = await linjianFetch("/api/latest_audio_features.json", { timeout_ms: 30000 });
+    const data = await res.json();
+    return data && typeof data === "object" ? data : { ok: false, error: "invalid_audio_features_response" };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}
+
+// Used only when audio_features succeeded: F0/RMS/pauses/spectral numbers
+// now come from Praat + DSP, so Gemini no longer has to guess them in prose.
+const GEMINI_AUDIO_PROMPT_COMPACT = "请分析这段音频，按以下结构用中文输出，只输出这四部分，不要增加其他标题：\n\n1. 【完整转写】：把说话内容逐字转写出来。\n\n2. 【重音/加重的词】：有没有哪个字或词说得比其他部分更用力、更强调，如果有请直接引用是哪个词；没有明显重音就写“无明显”。\n\n3. 【整体印象】：一两句话总结整体的情绪状态和说话人当下的心理状态，可以带一点你自己的感受和判断，不用完全客观克制。\n\n4. 【音色质感】：清亮/沙哑/气声/浑重/纤细/鼻音重（可以多选或组合描述），具体到哪一句、哪个词体现了这个感觉，不要只堆笼统形容词。\n\n不要输出逐句语气分析、语速、音调走向、停顿、音量、音调范围或共鸣位置，这些会由另外的声学特征数据提供。";
+
+// Fallback when audio_features is unavailable, so no information is lost.
+const GEMINI_AUDIO_PROMPT_FULL = "请分析这段音频，按以下结构用中文输出：\n\n1. 【完整转写】：把说话内容逐字转写出来。\n\n2. 【逐句语气分析】：把转写内容按自然停顿切成若干句/短语，每一句单独一行，标注：\n   - 语速（明显偏快 / 正常 /偏慢，能感觉出来的具体变化就说，感觉不出来就跳过这条）\n   - 音调走向（这句话整体是上扬、下沉、还是平稳；如果句尾有明显的上扬或下坠，说明是哪种）\n   - 重音/加重的词（这句话里有没有哪个字或词说得比其他部分更用力、更强调，如果有请直接引用是哪个词）\n   - 停顿（这句话说完之后、或句子中间，有没有明显的停顿或换气，停顿感觉长还是短）\n   - 音量（这句话比整体音量更大声还是更轻，还是没有明显变化）\n   如果某一句在某个维度上没有明显特征，直接跳过那一条，不要为了凑格式硬编一个，宁可少写也不要空泛的形容词堆砌。\n\n3. 【整体印象】：一两句话总结整体的情绪状态和说话人当下的心理状态，可以带一点你自己的感受和判断，不用完全客观克制。\n\n4. 【音色判断】：\n   - 音调：整体偏高/中/低，大概音区范围\n   - 音色质感：清亮/沙哑/气声/浑重/纤细/鼻音重（可以多选或组合描述）\n   - 共鸣位置：胸腔/喉部/头腔为主\n\n不要笼统地说'轻柔''平缓'这种大而化之的形容词就结束，要具体到\"哪一句、哪个词\"体现了这个感觉。";
+
+async function transcribeAudioWithGemini(base64Audio, { compactPrompt = false } = {}) {
   const key = process.env.GEMINI_API_KEY || "";
   if (!key) return "（未配置 GEMINI_API_KEY，无法转写）";
   const res = await fetch(
@@ -283,7 +303,7 @@ async function transcribeAudioWithGemini(base64Audio) {
       body: JSON.stringify({
         contents: [{
           parts: [
-            { text: "请分析这段音频，按以下结构用中文输出：\n\n1. 【完整转写】：把说话内容逐字转写出来。\n\n2. 【逐句语气分析】：把转写内容按自然停顿切成若干句/短语，每一句单独一行，标注：\n   - 语速（明显偏快 / 正常 /偏慢，能感觉出来的具体变化就说，感觉不出来就跳过这条）\n   - 音调走向（这句话整体是上扬、下沉、还是平稳；如果句尾有明显的上扬或下坠，说明是哪种）\n   - 重音/加重的词（这句话里有没有哪个字或词说得比其他部分更用力、更强调，如果有请直接引用是哪个词）\n   - 停顿（这句话说完之后、或句子中间，有没有明显的停顿或换气，停顿感觉长还是短）\n   - 音量（这句话比整体音量更大声还是更轻，还是没有明显变化）\n   如果某一句在某个维度上没有明显特征，直接跳过那一条，不要为了凑格式硬编一个，宁可少写也不要空泛的形容词堆砌。\n\n3. 【整体印象】：一两句话总结整体的情绪状态和说话人当下的心理状态，可以带一点你自己的感受和判断，不用完全客观克制。\n\n4. 【音色判断】：\n   - 音调：整体偏高/中/低，大概音区范围\n   - 音色质感：清亮/沙哑/气声/浑重/纤细/鼻音重（可以多选或组合描述）\n   - 共鸣位置：胸腔/喉部/头腔为主\n\n不要笼统地说'轻柔''平缓'这种大而化之的形容词就结束，要具体到\"哪一句、哪个词\"体现了这个感觉。" },
+            { text: compactPrompt ? GEMINI_AUDIO_PROMPT_COMPACT : GEMINI_AUDIO_PROMPT_FULL },
             { inline_data: { mime_type: "audio/mp4", data: base64Audio } }
           ]
         }]
@@ -782,11 +802,22 @@ function makeServer() {
     return jsonResult(data, "normal", true);
   });
 
-  server.tool("latest_audio", "latest_audio：读取掌心窗最近一次录音，并用 Gemini 转写内容和语气，返回文字结果。", {}, async () => {
+  server.tool("latest_audio", "latest_audio：读取掌心窗最近一次录音，返回 JSON：Gemini 转写/印象（gemini_analysis）+ 声学特征 audio_features（总时长、有声段、停顿、每 100ms 的 F0/RMS/频谱重心/高低频能量比曲线等）。不返回音频文件本身。audio_features 成功时 Gemini 只输出完整转写、重音/加重的词、整体印象、音色质感；失败时自动退回完整语气分析提示词。", {}, async () => {
     const info = await linjianFetch("/api/latest_audio.json").then((r) => r.json());
-    const base64Audio = await fetchLatestAudio();
-    const text = await transcribeAudioWithGemini(base64Audio);
-    return textResult(`录音时间戳 ${info.mtime}，大小约 ${info.size} bytes。\n\n内容：${text}`);
+    const [base64Audio, audioFeatures] = await Promise.all([
+      fetchLatestAudio(),
+      fetchAudioFeatures()
+    ]);
+    const text = await transcribeAudioWithGemini(base64Audio, {
+      compactPrompt: audioFeatures?.ok === true
+    });
+    return j({
+      ok: true,
+      mtime: info.mtime,
+      size: info.size,
+      gemini_analysis: text,
+      audio_features: audioFeatures
+    });
   });
 
   return server;

@@ -26,6 +26,10 @@ MAX_UPLOAD_BYTES = 24 * 1024 * 1024
 VERSION = "0.3.5.0-public"
 DEFAULT_DEVICE = os.environ.get("LINJIAN_DEFAULT_DEVICE", "android-phone")
 
+# One-entry cache: repeated latest_audio calls for the same recording should
+# not rerun ffmpeg + Praat.  Keyed by filename/mtime/size below.
+_AUDIO_FEATURES_CACHE: dict = {}
+
 ERR_BAD_TOKEN = "LINJIAN_ERR_BAD_TOKEN"
 ERR_NO_IMAGE = "LINJIAN_ERR_NO_IMAGE"
 ERR_TOO_LARGE = "LINJIAN_ERR_TOO_LARGE"
@@ -278,6 +282,26 @@ class Handler(BaseHTTPRequestHandler):
             if not clips: self._json(404, {"ok": False, "error": ERR_NOT_FOUND}); return
             clip = clips[-1]; st = clip.stat()
             self._json(200, {"ok": True, "filename": clip.name, "size": st.st_size, "mtime": st.st_mtime, "url": "/api/latest_audio"}); return
+        if path == "/api/latest_audio_features.json":
+            if not self._require_token(): return
+            clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)
+            if not clips: self._json(404, {"ok": False, "error": ERR_NOT_FOUND}); return
+            clip = clips[-1]; st = clip.stat()
+            cache_key = (clip.name, st.st_mtime, st.st_size)
+            cached = _AUDIO_FEATURES_CACHE.get("value")
+            if _AUDIO_FEATURES_CACHE.get("key") == cache_key and isinstance(cached, dict):
+                self._json(200, cached); return
+            try:
+                # Imported lazily so a deployment without the optional
+                # audio dependencies still serves every other endpoint;
+                # the MCP layer falls back to the full Gemini prompt.
+                from audio_features import analyze_audio_file
+                features = analyze_audio_file(clip)
+            except Exception as exc:
+                features = {"ok": False, "error": str(exc)}
+            _AUDIO_FEATURES_CACHE.clear()
+            _AUDIO_FEATURES_CACHE.update({"key": cache_key, "value": features})
+            self._json(200, features); return
         if path == "/api/latest_audio":
             if not self._require_token(): return
             clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)

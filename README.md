@@ -115,7 +115,7 @@ Render 新建 **Web Service**，连接你的 GitHub 仓库。
 
 ```text
 Root Directory: server
-Build Command: 留空 或 echo ok
+Build Command: ffmpeg -version && pip install -r requirements.txt
 Start Command: python linjian_server.py
 ```
 
@@ -162,6 +162,7 @@ Start Command: npm start
 LINJIAN_URL=https://你的后端地址.onrender.com
 LINJIAN_TOKEN=和后端完全一样的 token
 LINJIAN_DEFAULT_DEVICE=android-phone
+GEMINI_API_KEY=你的Gemini密钥（latest_audio 转写用）
 ```
 
 部署完成后，MCP 地址通常是：
@@ -189,8 +190,10 @@ Hugging Face Spaces 更适合公开展示或免费测试。建议分成两个 Sp
 
 ```dockerfile
 FROM python:3.11-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY server/ /app/
+RUN pip install --no-cache-dir -r requirements.txt
 ENV LINJIAN_HOST=0.0.0.0
 ENV PORT=7860
 CMD ["python", "linjian_server.py"]
@@ -265,6 +268,7 @@ PY
 export LINJIAN_TOKEN='换成刚刚生成的token'
 export LINJIAN_HOST=0.0.0.0
 export LINJIAN_PORT=8513
+pip install -r requirements.txt
 python3 linjian_server.py
 ```
 
