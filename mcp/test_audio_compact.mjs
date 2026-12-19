@@ -41,7 +41,7 @@ test("real-like recording: window 0.4-1.8, every point timed, f0/conf paired", (
 test("gap inside speech stays as —", () => {
   const af = realLike(); af.curve.f0_hz[10] = null; af.curve.f0_confidence[10] = null;
   const pitch = formatAudioFeaturesCompact(af).split("\n").find((l) => l.startsWith("音高/置信"));
-  assert.ok(pitch.includes("1.0 — | 1.1 195/.98"));
+  assert.ok(pitch.includes("1.0 u | 1.1 195/.98"));
 });
 
 test("two segments far apart are split with ‖, padding clamped at edges", () => {

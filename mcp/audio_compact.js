@@ -8,7 +8,8 @@
 // Rules (agreed 2026-12-19):
 // - curves only cover speech segments, padded 0.2 s on each side;
 // - every point carries its own time (bin start, covers t..t+0.1 s);
-// - gaps inside that window stay as "—" (unvoiced / consonant / pause);
+// - inside a speech segment a bin with no F0 is "u" (unvoiced: consonant,
+//   breath); padding outside speech is "—" (silence / not measured);
 // - F0 and its confidence are paired per point as f0/conf;
 // - spectral centroid and high/low ratio curves are kept;
 // - field explanations live in AUDIO_FEATURES_DOC (tool description),
@@ -22,7 +23,7 @@ export const AUDIO_FEATURES_DOC =
   "时长=总长；说话=语音段（间隔 ≤0.2s 的合并），停顿=语音段之间的间隙；噪底=10% 分位 RMS，阈值=判定说话的 RMS 门限。" +
   "音高行：有声率(说话内)=说话格里测到音高的比例，全段=占整条录音的比例；置信=Praat 音高强度 0–1，越高越可靠，不是概率。" +
   "响度单位 dBFS（0 为满幅，越负越轻）。重心=50–10000Hz 频谱重心；高低比=4–10kHz 对 100–1000Hz 的能量比 dB，越不负高频越多，气声、摩擦音(s/sh)和噪声都会让它升高，不能单独当气声分数。" +
-  "曲线行只覆盖说话段前后各多 0.2s，每个点写成「时间 值」，时间是该格起点（覆盖 t 到 t+0.1s）；音高写成「时间 音高/置信」；「—」表示该格没测到（清辅音、停顿或非说话），是信息不是缺失；多段之间用 ‖ 隔开。";
+  "曲线行只覆盖说话段前后各多 0.2s，每个点写成「时间 值」，时间是该格起点（覆盖 t 到 t+0.1s）；音高写成「时间 音高/置信」；音高行里「u」= 说话段内没测到音高（清辅音、气声、换气），是信息不是缺失；「—」= 说话段外的静音或该格不计算；多段之间用 ‖ 隔开。";
 
 function num(v, digits) {
   if (v === null || v === undefined || !Number.isFinite(Number(v))) return null;
@@ -91,10 +92,16 @@ export function formatAudioFeaturesCompact(af) {
   lines.push(`频谱 重心中位${sp.centroid_hz?.median_speech}Hz | 高低比中位${sp.high_low_energy_ratio?.median_db}dB`);
 
   const wins = curveWindows(af, binCount, step);
+  const inSpeech = new Array(binCount).fill(false);
+  for (const sg of segs) {
+    const a = Math.max(0, Math.round(Number(sg.start_sec) / step));
+    const b = Math.min(binCount, Math.ceil(Number(sg.end_sec) / step - 1e-6));
+    for (let i = a; i < b; i++) inSpeech[i] = true;
+  }
   const at = (arr, i) => (arr && i < arr.length ? arr[i] : null);
   lines.push(curveLine("音高/置信", wins, step, (i) => {
     const v = num(at(c.f0_hz, i), 0);
-    if (v === null) return null;
+    if (v === null) return inSpeech[i] ? "u" : null;
     const cf = conf2(at(c.f0_confidence, i));
     return cf === null ? v : `${v}/${cf}`;
   }));

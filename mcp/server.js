@@ -201,17 +201,24 @@ function hintBlock(result = null, variant = "normal") {
 }
 
 // JSON 结果 + 独立提示块。pretty=true 时用 JSON.stringify(obj, null, 2)
+// 提示块为空（只剩「骨节提示：」前缀）时不附加。
+function withHint(blocks, context, variant) {
+  const hint = hintBlock(context, variant);
+  const base = FOLLOW_UP_HINT[variant] || FOLLOW_UP_HINT.normal;
+  return hint.text.trim() === base.trim() ? blocks : [...blocks, hint];
+}
+
 function jsonResult(obj, variant = "normal", pretty = false) {
-  return { content: [
-    { type: "text", text: pretty ? JSON.stringify(obj, null, 2) : JSON.stringify(obj) },
-    hintBlock(obj, variant)
-  ] };
+  return { content: withHint(
+    [{ type: "text", text: pretty ? JSON.stringify(obj, null, 2) : JSON.stringify(obj) }],
+    obj, variant
+  ) };
 }
 
 // 纯文本结果 + 独立提示块。context 可选：像 get_life_state 那样有结构化数据但
 // 正文已经是拼好的自然语言文本时，把原始数据传进来给 hintBlock 拼细节。
 function textResult(text, variant = "normal", context = null) {
-  return { content: [{ type: "text", text }, hintBlock(context, variant)] };
+  return { content: withHint([{ type: "text", text }], context, variant) };
 }
 
 function j(obj, variant = "normal") {
@@ -293,26 +300,50 @@ const GEMINI_AUDIO_PROMPT_COMPACT = "请分析这段音频，按以下结构用�
 // Fallback when audio_features is unavailable, so no information is lost.
 const GEMINI_AUDIO_PROMPT_FULL = "请分析这段音频，按以下结构用中文输出：\n\n1. 【完整转写】：把说话内容逐字转写出来。\n\n2. 【逐句语气分析】：把转写内容按自然停顿切成若干句/短语，每一句单独一行，标注：\n   - 语速（明显偏快 / 正常 /偏慢，能感觉出来的具体变化就说，感觉不出来就跳过这条）\n   - 音调走向（这句话整体是上扬、下沉、还是平稳；如果句尾有明显的上扬或下坠，说明是哪种）\n   - 重音/加重的词（这句话里有没有哪个字或词说得比其他部分更用力、更强调，如果有请直接引用是哪个词）\n   - 停顿（这句话说完之后、或句子中间，有没有明显的停顿或换气，停顿感觉长还是短）\n   - 音量（这句话比整体音量更大声还是更轻，还是没有明显变化）\n   如果某一句在某个维度上没有明显特征，直接跳过那一条，不要为了凑格式硬编一个，宁可少写也不要空泛的形容词堆砌。\n\n3. 【整体印象】：一两句话总结整体的情绪状态和说话人当下的心理状态，可以带一点你自己的感受和判断，不用完全客观克制。\n\n4. 【音色判断】：\n   - 音调：整体偏高/中/低，大概音区范围\n   - 音色质感：清亮/沙哑/气声/浑重/纤细/鼻音重（可以多选或组合描述）\n   - 共鸣位置：胸腔/喉部/头腔为主\n\n不要笼统地说'轻柔''平缓'这种大而化之的形容词就结束，要具体到\"哪一句、哪个词\"体现了这个感觉。";
 
-async function transcribeAudioWithGemini(base64Audio, { compactPrompt = false } = {}) {
+// Last successful Gemini result, keyed by recording + prompt, so repeat
+// reads of the same clip do not call Gemini (or hit a 503) again.
+const geminiCache = { key: "", text: "" };
+
+async function transcribeAudioWithGemini(base64Audio, { compactPrompt = false, cacheKey = "" } = {}) {
   const key = process.env.GEMINI_API_KEY || "";
   if (!key) return "（未配置 GEMINI_API_KEY，无法转写）";
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${key}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: compactPrompt ? GEMINI_AUDIO_PROMPT_COMPACT : GEMINI_AUDIO_PROMPT_FULL },
-            { inline_data: { mime_type: "audio/mp4", data: base64Audio } }
-          ]
-        }]
-      })
+  const fullKey = cacheKey ? `${cacheKey}:${compactPrompt ? "compact" : "full"}` : "";
+  if (fullKey && geminiCache.key === fullKey) return geminiCache.text;
+  let last = "";
+  // Retry transient overload (429/5xx) twice, 2 s then 5 s apart.
+  for (const waitMs of [0, 2000, 5000]) {
+    if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
+    let res, data;
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${key}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: compactPrompt ? GEMINI_AUDIO_PROMPT_COMPACT : GEMINI_AUDIO_PROMPT_FULL },
+                { inline_data: { mime_type: "audio/mp4", data: base64Audio } }
+              ]
+            }]
+          })
+        }
+      );
+      data = await res.json().catch(() => ({}));
+    } catch (err) {
+      last = `（转写失败：${String(err?.message || err).slice(0, 200)}）`;
+      continue;
     }
-  );
-  const data = await res.json().catch(() => ({}));
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || `（转写失败：${JSON.stringify(data).slice(0, 200)}）`;
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (text) {
+      if (fullKey) { geminiCache.key = fullKey; geminiCache.text = text; }
+      return text;
+    }
+    last = `（转写失败：${JSON.stringify(data).slice(0, 200)}）`;
+    if (!(res.status === 429 || res.status >= 500)) break;
+  }
+  return last;
 }
 
 function makeServer() {
@@ -804,7 +835,11 @@ function makeServer() {
   });
 
   server.tool("latest_audio", "latest_audio：读取掌心窗最近一次录音（不返回音频本身）。默认返回紧凑文本：录音时间/大小、Gemini 分析（声学特征成功时只有完整转写、重音/加重的词、整体印象、音色质感；失败时退回完整语气分析），再加几行声学特征。verbose=true 时返回完整 JSON（含整条录音每 100ms 的全部曲线和说明字段）。" + AUDIO_FEATURES_DOC, {
-    verbose: z.boolean().default(false).describe("true 返回完整 JSON 原始数据；默认 false 返回紧凑文本")
+    // Some clients send booleans as strings ("true"); accept both.
+    verbose: z.preprocess(
+      (v) => (typeof v === "string" ? ["true", "1", "yes"].includes(v.trim().toLowerCase()) : v),
+      z.boolean().default(false)
+    ).describe("布尔值。true 返回完整 JSON 原始数据；默认 false 返回紧凑文本。传字符串 \"true\" 也可以")
   }, async ({ verbose = false } = {}) => {
     const info = await linjianFetch("/api/latest_audio.json").then((r) => r.json());
     const [base64Audio, audioFeatures] = await Promise.all([
@@ -812,16 +847,18 @@ function makeServer() {
       fetchAudioFeatures()
     ]);
     const text = await transcribeAudioWithGemini(base64Audio, {
-      compactPrompt: audioFeatures?.ok === true
+      compactPrompt: audioFeatures?.ok === true,
+      cacheKey: `${info.filename || ""}:${info.mtime}:${info.size}`
     });
     if (verbose) {
-      return j({
+      // Plain JSON, no hint block (its age note is worded for screenshots).
+      return { content: [{ type: "text", text: JSON.stringify({
         ok: true,
         mtime: info.mtime,
         size: info.size,
         gemini_analysis: text,
         audio_features: audioFeatures
-      });
+      }) }] };
     }
     const when = info.mtime
       ? new Date(Number(info.mtime) * 1000).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + " 北京时间"

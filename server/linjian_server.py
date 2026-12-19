@@ -17,7 +17,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 from urllib.parse import parse_qs, urlparse
 
 DEFAULT_PORT = 8513
@@ -28,7 +28,42 @@ DEFAULT_DEVICE = os.environ.get("LINJIAN_DEFAULT_DEVICE", "android-phone")
 
 # One-entry cache: repeated latest_audio calls for the same recording should
 # not rerun ffmpeg + Praat.  Keyed by filename/mtime/size below.
-_AUDIO_FEATURES_CACHE: dict = {}
+# Acoustic features are computed once per recording and stored next to it
+# as feat_<stem>.json (not rec_*, so the clip globs never see it).  Upload
+# starts the work in the background; a read that arrives first waits on the
+# same lock instead of computing twice.
+_AUDIO_FEATURES_LOCK = Lock()
+
+
+def _features_path(clip: Path) -> Path:
+    return clip.with_name(f"feat_{clip.stem}.json")
+
+
+def _features_for(clip: Path) -> dict:
+    with _AUDIO_FEATURES_LOCK:
+        cache = _features_path(clip)
+        if cache.exists():
+            try:
+                return json.loads(cache.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        if not clip.exists():
+            return {"ok": False, "error": "recording_gone"}
+        try:
+            # Imported lazily so a deployment without the optional audio
+            # dependencies still serves every other endpoint; the MCP layer
+            # falls back to the full Gemini prompt.
+            from audio_features import analyze_audio_file
+            features = analyze_audio_file(clip)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        try:
+            tmp = cache.with_suffix(".tmp")
+            tmp.write_text(json.dumps(features, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(cache)
+        except OSError:
+            pass
+        return features
 
 ERR_BAD_TOKEN = "LINJIAN_ERR_BAD_TOKEN"
 ERR_NO_IMAGE = "LINJIAN_ERR_NO_IMAGE"
@@ -287,20 +322,7 @@ class Handler(BaseHTTPRequestHandler):
             clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)
             if not clips: self._json(404, {"ok": False, "error": ERR_NOT_FOUND}); return
             clip = clips[-1]; st = clip.stat()
-            cache_key = (clip.name, st.st_mtime, st.st_size)
-            cached = _AUDIO_FEATURES_CACHE.get("value")
-            if _AUDIO_FEATURES_CACHE.get("key") == cache_key and isinstance(cached, dict):
-                self._json(200, cached); return
-            try:
-                # Imported lazily so a deployment without the optional
-                # audio dependencies still serves every other endpoint;
-                # the MCP layer falls back to the full Gemini prompt.
-                from audio_features import analyze_audio_file
-                features = analyze_audio_file(clip)
-            except Exception as exc:
-                features = {"ok": False, "error": str(exc)}
-            _AUDIO_FEATURES_CACHE.clear()
-            _AUDIO_FEATURES_CACHE.update({"key": cache_key, "value": features})
+            features = _features_for(clip)
             self._json(200, features); return
         if path == "/api/latest_audio":
             if not self._require_token(): return
@@ -392,6 +414,9 @@ class Handler(BaseHTTPRequestHandler):
         for old in old_list:
             try: old.unlink()
             except OSError: pass
+            try: _features_path(old).unlink()
+            except OSError: pass
+        Thread(target=_features_for, args=(dest,), daemon=True).start()
         self._json(200, {"ok": True, "filename": dest.name, "size": len(data)})
 
 
