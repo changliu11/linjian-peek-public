@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { z } from "zod";
+import { AUDIO_FEATURES_DOC, AUDIO_COMPACT_VERSION, formatAudioFeaturesCompact } from "./audio_compact.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const LINJIAN_URL = (process.env.LINJIAN_URL || "").replace(/\/$/, "");
@@ -802,7 +803,9 @@ function makeServer() {
     return jsonResult(data, "normal", true);
   });
 
-  server.tool("latest_audio", "latest_audio：读取掌心窗最近一次录音，返回 JSON：Gemini 转写/印象（gemini_analysis）+ 声学特征 audio_features（总时长、有声段、停顿、每 100ms 的 F0/RMS/频谱重心/高低频能量比曲线等）。不返回音频文件本身。audio_features 成功时 Gemini 只输出完整转写、重音/加重的词、整体印象、音色质感；失败时自动退回完整语气分析提示词。", {}, async () => {
+  server.tool("latest_audio", "latest_audio：读取掌心窗最近一次录音（不返回音频本身）。默认返回紧凑文本：录音时间/大小、Gemini 分析（声学特征成功时只有完整转写、重音/加重的词、整体印象、音色质感；失败时退回完整语气分析），再加几行声学特征。verbose=true 时返回完整 JSON（含整条录音每 100ms 的全部曲线和说明字段）。" + AUDIO_FEATURES_DOC, {
+    verbose: z.boolean().default(false).describe("true 返回完整 JSON 原始数据；默认 false 返回紧凑文本")
+  }, async ({ verbose = false } = {}) => {
     const info = await linjianFetch("/api/latest_audio.json").then((r) => r.json());
     const [base64Audio, audioFeatures] = await Promise.all([
       fetchLatestAudio(),
@@ -811,13 +814,29 @@ function makeServer() {
     const text = await transcribeAudioWithGemini(base64Audio, {
       compactPrompt: audioFeatures?.ok === true
     });
-    return j({
-      ok: true,
-      mtime: info.mtime,
-      size: info.size,
-      gemini_analysis: text,
-      audio_features: audioFeatures
-    });
+    if (verbose) {
+      return j({
+        ok: true,
+        mtime: info.mtime,
+        size: info.size,
+        gemini_analysis: text,
+        audio_features: audioFeatures
+      });
+    }
+    const when = info.mtime
+      ? new Date(Number(info.mtime) * 1000).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + " 北京时间"
+      : "?";
+    const ageMin = info.mtime ? Math.round((Date.now() / 1000 - Number(info.mtime)) / 60) : null;
+    const body = [
+      `录音 ${when}${ageMin !== null ? `（${ageMin} 分钟前）` : ""} | ${info.size} 字节 | 格式 ${AUDIO_COMPACT_VERSION}（字段含义见工具说明；要原始数据用 verbose=true）`,
+      "",
+      "【Gemini】",
+      String(text).trim(),
+      "",
+      formatAudioFeaturesCompact(audioFeatures)
+    ].join("\n");
+    // No mtime in the hint context: its age note is worded for screenshots.
+    return textResult(body, "normal", { ok: true });
   });
 
   return server;
