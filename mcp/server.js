@@ -293,6 +293,19 @@ async function fetchAudioFeatures() {
   }
 }
 
+async function fetchBackendAnalysis() {
+  // Gemini result precomputed by the backend at upload (needs
+  // GEMINI_API_KEY on the backend).  Any failure -> null, and the caller
+  // runs Gemini here as before.
+  try {
+    const res = await linjianFetch("/api/latest_audio_analysis.json", { timeout_ms: 60000 });
+    const data = await res.json();
+    return data && data.ok === true && typeof data.text === "string" ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 // Used only when audio_features succeeded: F0/RMS/pauses/spectral numbers
 // now come from Praat + DSP, so Gemini no longer has to guess them in prose.
 const GEMINI_AUDIO_PROMPT_COMPACT = "请分析这段音频，按以下结构用中文输出，只输出这四部分，不要增加其他标题：\n\n1. 【完整转写】：把说话内容逐字转写出来。\n\n2. 【重音/加重的词】：有没有哪个字或词说得比其他部分更用力、更强调，如果有请直接引用是哪个词；没有明显重音就写“无明显”。\n\n3. 【整体印象】：一两句话总结整体的情绪状态和说话人当下的心理状态，可以带一点你自己的感受和判断，不用完全客观克制。\n\n4. 【音色质感】：清亮/沙哑/气声/浑重/纤细/鼻音重（可以多选或组合描述），具体到哪一句、哪个词体现了这个感觉，不要只堆笼统形容词。\n\n不要输出逐句语气分析、语速、音调走向、停顿、音量、音调范围或共鸣位置，这些会由另外的声学特征数据提供。";
@@ -842,14 +855,19 @@ function makeServer() {
     ).describe("布尔值。true 返回完整 JSON 原始数据；默认 false 返回紧凑文本。传字符串 \"true\" 也可以")
   }, async ({ verbose = false } = {}) => {
     const info = await linjianFetch("/api/latest_audio.json").then((r) => r.json());
-    const [base64Audio, audioFeatures] = await Promise.all([
-      fetchLatestAudio(),
-      fetchAudioFeatures()
-    ]);
-    const text = await transcribeAudioWithGemini(base64Audio, {
-      compactPrompt: audioFeatures?.ok === true,
-      cacheKey: `${info.filename || ""}:${info.mtime}:${info.size}`
-    });
+    const audioFeatures = await fetchAudioFeatures();
+    const compactPrompt = audioFeatures?.ok === true;
+    const backend = await fetchBackendAnalysis();
+    let text;
+    if (backend && backend.prompt === (compactPrompt ? "compact" : "full")) {
+      text = backend.text;
+    } else {
+      const base64Audio = await fetchLatestAudio();
+      text = await transcribeAudioWithGemini(base64Audio, {
+        compactPrompt,
+        cacheKey: `${info.filename || ""}:${info.mtime}:${info.size}`
+      });
+    }
     if (verbose) {
       // Plain JSON, no hint block (its age note is worded for screenshots).
       return { content: [{ type: "text", text: JSON.stringify({

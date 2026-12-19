@@ -26,8 +26,6 @@ MAX_UPLOAD_BYTES = 24 * 1024 * 1024
 VERSION = "0.3.5.0-public"
 DEFAULT_DEVICE = os.environ.get("LINJIAN_DEFAULT_DEVICE", "android-phone")
 
-# One-entry cache: repeated latest_audio calls for the same recording should
-# not rerun ffmpeg + Praat.  Keyed by filename/mtime/size below.
 # Acoustic features are computed once per recording and stored next to it
 # as feat_<stem>.json (not rec_*, so the clip globs never see it).  Upload
 # starts the work in the background; a read that arrives first waits on the
@@ -64,6 +62,49 @@ def _features_for(clip: Path) -> dict:
         except OSError:
             pass
         return features
+
+# Gemini result, stored as gem_<stem>.json.  Only successes are stored, so
+# a later read can retry.  Separate lock: a slow Gemini call must not block
+# reading the features.
+_AUDIO_GEMINI_LOCK = Lock()
+
+
+def _gemini_path(clip: Path) -> Path:
+    return clip.with_name(f"gem_{clip.stem}.json")
+
+
+def _analysis_for(clip: Path) -> dict:
+    from audio_gemini import analyze_with_gemini, gemini_key
+    if not gemini_key():
+        return {"ok": False, "error": "no_gemini_key"}
+    with _AUDIO_GEMINI_LOCK:
+        cache = _gemini_path(clip)
+        if cache.exists():
+            try:
+                return json.loads(cache.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        if not clip.exists():
+            return {"ok": False, "error": "recording_gone"}
+        features = _features_for(clip)
+        result = analyze_with_gemini(clip, compact=features.get("ok") is True)
+        if result.get("ok"):
+            try:
+                tmp = cache.with_suffix(".tmp")
+                tmp.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(cache)
+            except OSError:
+                pass
+        return result
+
+
+def _precompute_audio(clip: Path) -> None:
+    _features_for(clip)
+    try:
+        _analysis_for(clip)
+    except Exception:
+        pass
+
 
 ERR_BAD_TOKEN = "LINJIAN_ERR_BAD_TOKEN"
 ERR_NO_IMAGE = "LINJIAN_ERR_NO_IMAGE"
@@ -324,6 +365,15 @@ class Handler(BaseHTTPRequestHandler):
             clip = clips[-1]; st = clip.stat()
             features = _features_for(clip)
             self._json(200, features); return
+        if path == "/api/latest_audio_analysis.json":
+            if not self._require_token(): return
+            clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)
+            if not clips: self._json(404, {"ok": False, "error": ERR_NOT_FOUND}); return
+            try:
+                result = _analysis_for(clips[-1])
+            except Exception as exc:
+                result = {"ok": False, "error": str(exc)}
+            self._json(200, result); return
         if path == "/api/latest_audio":
             if not self._require_token(): return
             clips = sorted(self.state.audio_dir.glob("rec_*"), key=lambda p: p.stat().st_mtime)
@@ -414,9 +464,10 @@ class Handler(BaseHTTPRequestHandler):
         for old in old_list:
             try: old.unlink()
             except OSError: pass
-            try: _features_path(old).unlink()
-            except OSError: pass
-        Thread(target=_features_for, args=(dest,), daemon=True).start()
+            for extra in (_features_path(old), _gemini_path(old)):
+                try: extra.unlink()
+                except OSError: pass
+        Thread(target=_precompute_audio, args=(dest,), daemon=True).start()
         self._json(200, {"ok": True, "filename": dest.name, "size": len(data)})
 
 
